@@ -5,12 +5,31 @@ import type { ReactNode } from "react";
 
 const WORLD_WIDTH = 1600;
 const WORLD_HEIGHT = 1000;
+const VIEW_WIDTH = 980;
+const VIEW_HEIGHT = 620;
 const MISSION_KILLS = 12;
 
 type TankId = "sherman" | "t34" | "tiger";
 type Phase = "briefing" | "battle" | "paused" | "victory" | "defeat";
 type EnemyType = "panzer" | "tiger" | "scout";
 type Side = "player" | "enemy";
+type ArmorZone = "front" | "side" | "rear" | "turret";
+
+type ArmorProfile = Record<ArmorZone, number> & { roof: number };
+type PenetrationProfile = { at100: number; at500: number; at1000: number };
+type ShellType = "APCBC";
+
+const TANK_IMAGE_URLS: Record<TankId, string> = {
+  sherman: "/tank-sherman.png",
+  t34: "/tank-t34.png",
+  tiger: "/tank-tiger.png",
+};
+
+const ENEMY_IMAGE_URLS: Record<EnemyType, string> = {
+  scout: "/tank-stuart.png",
+  panzer: "/tank-panzer4.png",
+  tiger: "/tank-tiger.png",
+};
 
 type TankSpec = {
   id: TankId;
@@ -23,7 +42,11 @@ type TankSpec = {
   speed: number;
   reload: number;
   damage: number;
-  armor: number;
+  armorProfile: ArmorProfile;
+  gunCaliber: number;
+  muzzleVelocity: number;
+  shellType: ShellType;
+  penetration: PenetrationProfile;
   color: string;
   accent: string;
 };
@@ -42,6 +65,19 @@ type Enemy = {
   hitFlash: number;
   speed: number;
 };
+type EnemySpec = {
+  hp: number;
+  speed: number;
+  damage: number;
+  reload: number;
+  color: string;
+  radius: number;
+  armorProfile: ArmorProfile;
+  gunCaliber: number;
+  muzzleVelocity: number;
+  shellType: ShellType;
+  penetration: PenetrationProfile;
+};
 type Shell = {
   x: number;
   y: number;
@@ -50,6 +86,10 @@ type Shell = {
   owner: Side;
   life: number;
   damage: number;
+  caliber: number;
+  muzzleVelocity: number;
+  shellType: ShellType;
+  penetration: PenetrationProfile;
   trail: { x: number; y: number }[];
 };
 type Particle = { x: number; y: number; vx: number; vy: number; life: number; maxLife: number; color: string; size: number; smoke?: boolean };
@@ -69,6 +109,7 @@ type GameState = {
   spawnTimer: number;
   nextEnemyId: number;
   shake: number;
+  hitNotice: { text: string; color: string; until: number } | null;
 };
 type Viewport = { scale: number; x: number; y: number; dpr: number };
 
@@ -84,7 +125,11 @@ const TANKS: Record<TankId, TankSpec> = {
     speed: 3.35,
     reload: 520,
     damage: 30,
-    armor: 0.92,
+    armorProfile: { front: 63, side: 38, rear: 38, turret: 76, roof: 25 },
+    gunCaliber: 76,
+    muzzleVelocity: 792,
+    shellType: "APCBC",
+    penetration: { at100: 109, at500: 96, at1000: 84 },
     color: "#7c8c58",
     accent: "#d6c895",
   },
@@ -99,7 +144,11 @@ const TANKS: Record<TankId, TankSpec> = {
     speed: 3.8,
     reload: 450,
     damage: 27,
-    armor: 0.86,
+    armorProfile: { front: 45, side: 45, rear: 45, turret: 90, roof: 20 },
+    gunCaliber: 85,
+    muzzleVelocity: 792,
+    shellType: "APCBC",
+    penetration: { at100: 105, at500: 95, at1000: 85 },
     color: "#65744b",
     accent: "#b9bd91",
   },
@@ -114,16 +163,20 @@ const TANKS: Record<TankId, TankSpec> = {
     speed: 2.55,
     reload: 760,
     damage: 52,
-    armor: 0.62,
+    armorProfile: { front: 100, side: 80, rear: 80, turret: 100, roof: 25 },
+    gunCaliber: 88,
+    muzzleVelocity: 773,
+    shellType: "APCBC",
+    penetration: { at100: 138, at500: 125, at1000: 110 },
     color: "#9a8b5d",
     accent: "#ead7a0",
   },
 };
 
-const ENEMY_SPECS: Record<EnemyType, { hp: number; speed: number; damage: number; reload: number; color: string; radius: number }> = {
-  scout: { hp: 30, speed: 1.7, damage: 9, reload: 1750, color: "#5d674a", radius: 24 },
-  panzer: { hp: 58, speed: 1.05, damage: 15, reload: 1450, color: "#596044", radius: 29 },
-  tiger: { hp: 105, speed: 0.72, damage: 24, reload: 1900, color: "#736646", radius: 35 },
+const ENEMY_SPECS: Record<EnemyType, EnemySpec> = {
+  scout: { hp: 30, speed: 1.7, damage: 9, reload: 1750, color: "#5d674a", radius: 24, armorProfile: { front: 25, side: 15, rear: 15, turret: 25, roof: 10 }, gunCaliber: 37, muzzleVelocity: 792, shellType: "APCBC", penetration: { at100: 48, at500: 36, at1000: 26 } },
+  panzer: { hp: 58, speed: 1.05, damage: 15, reload: 1450, color: "#596044", radius: 29, armorProfile: { front: 80, side: 30, rear: 20, turret: 50, roof: 15 }, gunCaliber: 75, muzzleVelocity: 750, shellType: "APCBC", penetration: { at100: 91, at500: 75, at1000: 60 } },
+  tiger: { hp: 105, speed: 0.72, damage: 24, reload: 1900, color: "#736646", radius: 35, armorProfile: { front: 100, side: 80, rear: 80, turret: 100, roof: 25 }, gunCaliber: 88, muzzleVelocity: 773, shellType: "APCBC", penetration: { at100: 138, at500: 125, at1000: 110 } },
 };
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
@@ -173,6 +226,7 @@ function createGame(tank: TankId): GameState {
     spawnTimer: 300,
     nextEnemyId: 1,
     shake: 0,
+    hitNotice: null,
   };
 }
 
@@ -221,7 +275,32 @@ function drawRoundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, wi
   ctx.closePath();
 }
 
-function drawTank(ctx: CanvasRenderingContext2D, x: number, y: number, bodyAngle: number, turretAngle: number, spec: TankSpec | { color: string }, radius: number, flash = 0, enemy = false) {
+function drawTank(ctx: CanvasRenderingContext2D, x: number, y: number, bodyAngle: number, turretAngle: number, spec: TankSpec | { color: string }, radius: number, flash = 0, enemy = false, image?: HTMLImageElement) {
+  if (image?.complete && image.naturalWidth > 0) {
+    ctx.save();
+    ctx.translate(x + 5, y + 10);
+    ctx.rotate(bodyAngle);
+    ctx.fillStyle = "rgba(19, 25, 20, .42)";
+    ctx.beginPath();
+    ctx.ellipse(0, radius * 0.55, radius * 1.08, radius * 0.48, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(bodyAngle);
+    const imageSize = radius * 3.05;
+    ctx.globalAlpha = flash > 0 ? 0.78 : 1;
+    ctx.drawImage(image, -imageSize / 2, -imageSize / 2, imageSize, imageSize);
+    if (flash > 0) {
+      ctx.globalCompositeOperation = "source-atop";
+      ctx.fillStyle = "rgba(255, 226, 153, .65)";
+      ctx.fillRect(-imageSize / 2, -imageSize / 2, imageSize, imageSize);
+    }
+    ctx.restore();
+    return;
+  }
+
   ctx.save();
   ctx.translate(x + 4, y + 8);
   ctx.rotate(bodyAngle);
@@ -390,14 +469,60 @@ function drawCrosshair(ctx: CanvasRenderingContext2D, x: number, y: number) {
   ctx.restore();
 }
 
-function addShell(state: GameState, owner: Side, x: number, y: number, angle: number, damage: number) {
-  const speed = owner === "player" ? 12 : 8;
-  state.shells.push({ x: x + Math.cos(angle) * 42, y: y + Math.sin(angle) * 42, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, owner, life: 1200, damage, trail: [] });
+function interpolatePenetration(profile: PenetrationProfile, distanceMeters: number) {
+  if (distanceMeters <= 100) return profile.at100;
+  if (distanceMeters <= 500) return profile.at100 + (profile.at500 - profile.at100) * ((distanceMeters - 100) / 400);
+  return profile.at500 + (profile.at1000 - profile.at500) * clamp((distanceMeters - 500) / 500, 0, 1);
+}
+
+function resolveShellHit(shell: Shell, target: { x: number; y: number }, bodyAngle: number, radius: number, armorProfile: ArmorProfile) {
+  const distanceMeters = clamp(distance({ x: shell.x, y: shell.y }, target) * 0.65, 50, 1200);
+  const incomingAngle = Math.atan2(-shell.vy, -shell.vx);
+  const relativeAngle = Math.abs(normalizeAngle(incomingAngle - bodyAngle));
+  const centralHit = distance({ x: shell.x, y: shell.y }, target) < radius * 0.46;
+  const zone: ArmorZone = centralHit ? "turret" : relativeAngle < Math.PI * 0.35 ? "front" : relativeAngle > Math.PI * 0.65 ? "rear" : "side";
+  const normalAngle = zone === "front" ? bodyAngle : zone === "rear" ? bodyAngle + Math.PI : zone === "side" ? bodyAngle + Math.PI / 2 : bodyAngle;
+  const obliquity = Math.max(0.35, Math.abs(Math.cos(normalizeAngle(incomingAngle - normalAngle))));
+  const nominalArmor = armorProfile[zone];
+  const effectiveArmor = nominalArmor / obliquity;
+  const penetration = interpolatePenetration(shell.penetration, distanceMeters);
+  const ratio = penetration / effectiveArmor;
+  const penetrated = ratio >= 1;
+  const shock = !penetrated && ratio >= 0.78;
+  const damage = penetrated ? Math.round(clamp(shell.damage * (0.72 + ratio * 0.55), shell.damage * 0.72, shell.damage * 1.55)) : shock ? Math.max(2, Math.round(shell.damage * 0.12)) : 0;
+  return { zone, nominalArmor, effectiveArmor, penetration, distanceMeters, penetrated, shock, damage };
+}
+
+function hitNoticeText(shell: Shell, hit: ReturnType<typeof resolveShellHit>) {
+  const zoneLabel = hit.zone === "front" ? "前装甲" : hit.zone === "rear" ? "后装甲" : hit.zone === "side" ? "侧装甲" : "炮塔";
+  const result = hit.penetrated ? "穿透" : hit.shock ? "震荡" : "跳弹";
+  return `${shell.caliber}mm ${shell.shellType} · ${zoneLabel} ${Math.round(hit.nominalArmor)}mm · ${Math.round(hit.penetration)}mm ${result}`;
+}
+
+function drawHitNotice(ctx: CanvasRenderingContext2D, state: GameState, camera: { x: number; y: number }) {
+  if (!state.hitNotice) return;
+  const alpha = clamp((state.hitNotice.until - state.time) / 380, 0, 1);
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = "rgba(18, 24, 17, .78)";
+  ctx.fillRect(camera.x + VIEW_WIDTH / 2 - 190, camera.y + 88, 380, 28);
+  ctx.fillStyle = state.hitNotice.color;
+  ctx.font = "800 12px monospace";
+  ctx.textAlign = "center";
+  ctx.fillText(state.hitNotice.text, camera.x + VIEW_WIDTH / 2, camera.y + 106);
+  ctx.restore();
+}
+
+function addShell(state: GameState, owner: Side, x: number, y: number, angle: number, spec: { damage: number; gunCaliber: number; muzzleVelocity: number; shellType: ShellType; penetration: PenetrationProfile }) {
+  const speed = 5.5 + spec.muzzleVelocity / 95;
+  state.shells.push({ x: x + Math.cos(angle) * 42, y: y + Math.sin(angle) * 42, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, owner, life: 1200, damage: spec.damage, caliber: spec.gunCaliber, muzzleVelocity: spec.muzzleVelocity, shellType: spec.shellType, penetration: spec.penetration, trail: [] });
 }
 
 export default function Home() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const gameRef = useRef<GameState>(createGame("sherman"));
+  const tankImagesRef = useRef<Partial<Record<TankId, HTMLImageElement>>>({});
+  const enemyImagesRef = useRef<Partial<Record<EnemyType, HTMLImageElement>>>({});
   const keysRef = useRef<Record<string, boolean>>({});
   const aimRef = useRef({ x: WORLD_WIDTH / 2, y: WORLD_HEIGHT / 2 });
   const firingRef = useRef(false);
@@ -438,21 +563,39 @@ export default function Home() {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
+    for (const tank of Object.keys(TANK_IMAGE_URLS) as TankId[]) {
+      const image = new Image();
+      image.decoding = "async";
+      image.onload = () => { tankImagesRef.current[tank] = image; };
+      image.src = TANK_IMAGE_URLS[tank];
+    }
+    for (const enemyType of Object.keys(ENEMY_IMAGE_URLS) as EnemyType[]) {
+      const image = new Image();
+      image.decoding = "async";
+      image.onload = () => { enemyImagesRef.current[enemyType] = image; };
+      image.src = ENEMY_IMAGE_URLS[enemyType];
+    }
+
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       canvas.width = Math.max(1, Math.floor(rect.width * dpr));
       canvas.height = Math.max(1, Math.floor(rect.height * dpr));
-      const scale = Math.min(rect.width / WORLD_WIDTH, rect.height / WORLD_HEIGHT);
-      viewportRef.current = { scale, x: (rect.width - WORLD_WIDTH * scale) / 2, y: (rect.height - WORLD_HEIGHT * scale) / 2, dpr };
+      const scale = Math.min(rect.width / VIEW_WIDTH, rect.height / VIEW_HEIGHT);
+      viewportRef.current = { scale, x: (rect.width - VIEW_WIDTH * scale) / 2, y: (rect.height - VIEW_HEIGHT * scale) / 2, dpr };
     };
     resize();
     window.addEventListener("resize", resize);
 
+    const getCamera = () => {
+      const player = gameRef.current.player;
+      return { x: clamp(player.x - VIEW_WIDTH / 2, 0, WORLD_WIDTH - VIEW_WIDTH), y: clamp(player.y - VIEW_HEIGHT / 2, 0, WORLD_HEIGHT - VIEW_HEIGHT) };
+    };
     const toWorld = (clientX: number, clientY: number) => {
       const rect = canvas.getBoundingClientRect();
       const viewport = viewportRef.current;
-      return { x: clamp((clientX - rect.left - viewport.x) / viewport.scale, 0, WORLD_WIDTH), y: clamp((clientY - rect.top - viewport.y) / viewport.scale, 0, WORLD_HEIGHT) };
+      const camera = getCamera();
+      return { x: clamp((clientX - rect.left - viewport.x) / viewport.scale + camera.x, 0, WORLD_WIDTH), y: clamp((clientY - rect.top - viewport.y) / viewport.scale + camera.y, 0, WORLD_HEIGHT) };
     };
     const handlePointerMove = (event: PointerEvent) => { aimRef.current = toWorld(event.clientX, event.clientY); };
     const handlePointerDown = (event: PointerEvent) => {
@@ -506,7 +649,7 @@ export default function Home() {
         player.reload = Math.max(0, player.reload - delta);
         player.hitFlash = Math.max(0, player.hitFlash - delta);
         if (firingRef.current && player.reload <= 0 && player.ammo > 0) {
-          addShell(state, "player", player.x, player.y, player.turret, spec.damage);
+          addShell(state, "player", player.x, player.y, player.turret, spec);
           player.ammo -= 1;
           player.reload = spec.reload;
           for (let i = 0; i < 4; i += 1) state.particles.push({ x: player.x + Math.cos(player.turret) * 42, y: player.y + Math.sin(player.turret) * 42, vx: Math.cos(player.turret) * (1.3 + i), vy: Math.sin(player.turret) * (1.3 + i), life: 180, maxLife: 180, color: i % 2 ? "#f4c466" : "#f5ead0", size: 5, smoke: i > 1 });
@@ -532,7 +675,7 @@ export default function Home() {
             if (!isBlocked(enemy.x, nextY, enemySpec.radius, state.walls)) enemy.y = nextY;
             enemy.angle = lerpAngle(enemy.angle, targetAngle, 0.06);
           }
-          if (enemy.fireCooldown <= 0 && gap < 900) { addShell(state, "enemy", enemy.x, enemy.y, enemy.turret, enemySpec.damage); enemy.fireCooldown = enemySpec.reload + Math.random() * 500; }
+          if (enemy.fireCooldown <= 0 && gap < 900) { addShell(state, "enemy", enemy.x, enemy.y, enemy.turret, enemySpec); enemy.fireCooldown = enemySpec.reload + Math.random() * 500; }
         }
 
         for (const shell of state.shells) {
@@ -546,42 +689,54 @@ export default function Home() {
             for (const enemy of state.enemies) {
               if (distance(shell, enemy) < ENEMY_SPECS[enemy.type].radius + 7) {
                 shell.life = 0;
-                enemy.hp -= shell.damage;
+                const hit = resolveShellHit(shell, enemy, enemy.angle, ENEMY_SPECS[enemy.type].radius, ENEMY_SPECS[enemy.type].armorProfile);
+                enemy.hp -= hit.damage;
                 enemy.hitFlash = 120;
-                addExplosion(state, shell.x, shell.y, "#f1d27a", 0.45);
+                state.hitNotice = { text: hitNoticeText(shell, hit), color: hit.penetrated ? "#f1d27a" : hit.shock ? "#d3b878" : "#a7a98b", until: state.time + 1200 };
+                addExplosion(state, shell.x, shell.y, hit.penetrated ? "#f1d27a" : "#9fa27f", hit.penetrated ? 0.45 : 0.25);
                 if (enemy.hp <= 0) { state.kills += 1; state.score += enemy.type === "tiger" ? 400 : enemy.type === "panzer" ? 250 : 120; addExplosion(state, enemy.x, enemy.y, "#e0955d", enemy.type === "tiger" ? 1.3 : 0.9); }
                 break;
               }
             }
-          } else if (distance(shell, player) < 26) { shell.life = 0; player.hp = Math.max(0, player.hp - shell.damage * spec.armor); player.hitFlash = 160; addExplosion(state, player.x, player.y, "#e2a262", 0.55); }
+          } else if (distance(shell, player) < 54) {
+            shell.life = 0;
+            const hit = resolveShellHit(shell, player, player.angle, 72, spec.armorProfile);
+            player.hp = Math.max(0, player.hp - hit.damage);
+            player.hitFlash = hit.penetrated ? 160 : 80;
+            state.hitNotice = { text: hitNoticeText(shell, hit), color: hit.penetrated ? "#e0955d" : hit.shock ? "#c9b67b" : "#9ba184", until: state.time + 1200 };
+            addExplosion(state, player.x, player.y, hit.penetrated ? "#e2a262" : "#9ba184", hit.penetrated ? 0.55 : 0.25);
+          }
         }
         state.shells = state.shells.filter((shell) => shell.life > 0 && shell.x > -30 && shell.x < WORLD_WIDTH + 30 && shell.y > -30 && shell.y < WORLD_HEIGHT + 30);
         state.enemies = state.enemies.filter((enemy) => enemy.hp > 0);
         for (const particle of state.particles) { particle.x += particle.vx * dt; particle.y += particle.vy * dt; particle.vx *= 0.97; particle.vy *= 0.97; particle.life -= delta; }
         state.particles = state.particles.filter((particle) => particle.life > 0);
+        if (state.hitNotice && state.time > state.hitNotice.until) state.hitNotice = null;
         state.shake *= 0.88;
         if (state.kills >= MISSION_KILLS) { phaseRef.current = "victory"; setPhase("victory"); }
         else if (player.hp <= 0) { phaseRef.current = "defeat"; setPhase("defeat"); }
         if (now - lastUiSync > 110) { setStats({ hp: Math.ceil(player.hp), maxHp: player.maxHp, ammo: player.ammo, maxAmmo: player.maxAmmo, kills: state.kills, score: state.score, wave: state.wave }); lastUiSync = now; }
       }
 
-      const rect = canvas.getBoundingClientRect();
+      const camera = getCamera();
       const shakeX = phaseRef.current === "battle" ? (Math.random() - 0.5) * state.shake : 0;
       const shakeY = phaseRef.current === "battle" ? (Math.random() - 0.5) * state.shake : 0;
-      ctx.setTransform(viewport.dpr * viewport.scale, 0, 0, viewport.dpr * viewport.scale, viewport.dpr * (viewport.x + shakeX), viewport.dpr * (viewport.y + shakeY));
-      ctx.clearRect(-viewport.x / viewport.scale, -viewport.y / viewport.scale, rect.width / viewport.scale + 100, rect.height / viewport.scale + 100);
+      ctx.setTransform(viewport.dpr * viewport.scale, 0, 0, viewport.dpr * viewport.scale, viewport.dpr * (viewport.x - camera.x * viewport.scale + shakeX), viewport.dpr * (viewport.y - camera.y * viewport.scale + shakeY));
+      ctx.clearRect(camera.x, camera.y, VIEW_WIDTH, VIEW_HEIGHT);
       drawMap(ctx, state, state.time);
       for (const enemy of state.enemies) {
         const enemySpec = ENEMY_SPECS[enemy.type];
-        drawTank(ctx, enemy.x, enemy.y, enemy.angle, enemy.turret, enemySpec, enemySpec.radius, enemy.hitFlash, true);
+        const enemyRadius = Math.max(45, enemySpec.radius * 1.55);
+        drawTank(ctx, enemy.x, enemy.y, enemy.angle, enemy.turret, enemySpec, enemyRadius, enemy.hitFlash, true, enemyImagesRef.current[enemy.type]);
         ctx.fillStyle = "rgba(24, 30, 21, .68)";
-        ctx.fillRect(enemy.x - enemySpec.radius, enemy.y - enemySpec.radius - 13, enemySpec.radius * 2, 4);
+        ctx.fillRect(enemy.x - enemyRadius, enemy.y - enemyRadius - 13, enemyRadius * 2, 4);
         ctx.fillStyle = "#c9785c";
-        ctx.fillRect(enemy.x - enemySpec.radius, enemy.y - enemySpec.radius - 13, enemySpec.radius * 2 * clamp(enemy.hp / enemy.maxHp, 0, 1), 4);
+        ctx.fillRect(enemy.x - enemyRadius, enemy.y - enemyRadius - 13, enemyRadius * 2 * clamp(enemy.hp / enemy.maxHp, 0, 1), 4);
       }
-      drawTank(ctx, state.player.x, state.player.y, state.player.angle, state.player.turret, TANKS[state.tank], 34, state.player.hitFlash);
+      drawTank(ctx, state.player.x, state.player.y, state.player.angle, state.player.turret, TANKS[state.tank], 82, state.player.hitFlash, false, tankImagesRef.current[state.tank]);
       for (const shell of state.shells) drawShell(ctx, shell);
       drawParticles(ctx, state.particles);
+      drawHitNotice(ctx, state, camera);
       if (phaseRef.current === "battle") drawCrosshair(ctx, aimRef.current.x, aimRef.current.y);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       rafRef.current = requestAnimationFrame(loop);
@@ -612,7 +767,7 @@ export default function Home() {
             <header className="top-rail"><div className="brand-lockup"><span className="brand-mark">✦</span><span>STEEL FRONT</span><small>FIELD COMMAND / 1944</small></div><div className="network-status"><i /> FRONTLINE LINKED <span>·</span> 06:45 ZULU</div></header>
             <div className="briefing-content">
               <div className="briefing-copy"><p className="eyebrow">OPERATION MARKET GARDEN · SECTOR ECHO</p><h1>钢铁前线<em>1944</em></h1><p className="mission-copy">穿过被炮火撕裂的诺曼底村庄，守住十字路口。敌方装甲纵队正在逼近，指挥部只给你一项命令：</p><div className="mission-order"><span>PRIMARY ORDER</span><strong>守住村口，击毁 {MISSION_KILLS} 辆敌军坦克</strong><small>预计接触时间 · 02:40　 /　敌军信号 · PANZER KORPS</small></div><button className="deploy-button" onClick={beginBattle}><span>进入战区</span><b>→</b></button><div className="control-note"><span>WASD / 方向键移动</span><span>指针瞄准 · 按住开火</span></div></div>
-              <div className="hangar-panel"><div className="panel-heading"><span>SELECT YOUR ARMOR</span><b>可用单位 / 03</b></div><div className="tank-list">{(Object.values(TANKS) as TankSpec[]).map((tank) => <button key={tank.id} className={`tank-card ${selectedTank === tank.id ? "selected" : ""}`} onClick={() => setSelectedTank(tank.id)} aria-pressed={selectedTank === tank.id}><div className="tank-card-visual" style={{ ["--tank-color" as string]: tank.color, ["--tank-accent" as string]: tank.accent }}><TankGlyph tank={tank.id} /></div><div className="tank-card-text"><span>{tank.faction}</span><strong>{tank.name}</strong><small>{tank.role} · {tank.blurb}</small></div><div className="tank-card-status"><i /> READY</div></button>)}</div><div className="spec-sheet"><div className="spec-sheet-title"><span>LOADOUT // {currentTank.shortName}</span><strong>{currentTank.role}</strong></div><div className="spec-bars"><SpecBar label="装甲" value={currentTank.hp / 1.7} /><SpecBar label="机动" value={currentTank.speed / 4 * 100} /><SpecBar label="火力" value={currentTank.damage / 0.55} /></div></div></div>
+              <div className="hangar-panel"><div className="panel-heading"><span>SELECT YOUR ARMOR</span><b>可用单位 / 03</b></div><div className="tank-list">{(Object.values(TANKS) as TankSpec[]).map((tank) => <button key={tank.id} className={`tank-card ${selectedTank === tank.id ? "selected" : ""}`} onClick={() => setSelectedTank(tank.id)} aria-pressed={selectedTank === tank.id}><div className="tank-card-visual" style={{ ["--tank-color" as string]: tank.color, ["--tank-accent" as string]: tank.accent }}><TankGlyph tank={tank.id} /></div><div className="tank-card-text"><span>{tank.faction}</span><strong>{tank.name}</strong><small>{tank.role} · {tank.blurb}</small></div><div className="tank-card-status"><i /> READY</div></button>)}</div><div className="spec-sheet"><div className="spec-sheet-title"><span>LOADOUT // {currentTank.shortName}</span><strong>{currentTank.role}</strong></div><div className="spec-bars"><SpecBar label="装甲" value={currentTank.hp / 1.7} /><SpecBar label="机动" value={currentTank.speed / 4 * 100} /><SpecBar label="火力" value={currentTank.damage / 0.55} /></div><div className="ballistics-note">{currentTank.gunCaliber}mm {currentTank.shellType} · 100m 穿深 {currentTank.penetration.at100}mm · 前装甲 {currentTank.armorProfile.front}mm / 侧装甲 {currentTank.armorProfile.side}mm</div></div></div>
             </div>
             <footer className="briefing-footer"><span>ALLIED ARMOR DIVISION · RADIO CHANNEL 07</span><span>v1.0 // 真实二战坦克原型 · 训练任务</span></footer>
           </div>
@@ -627,7 +782,7 @@ export default function Home() {
 }
 
 function TankGlyph({ tank }: { tank: TankId }) {
-  return <svg viewBox="0 0 180 100" aria-hidden="true"><g transform="translate(90 50) rotate(-7)"><rect x={-68} y={-26} width={136} height={52} rx={16} className="glyph-track" /><rect x={-54} y={-22} width={108} height={44} rx={12} className="glyph-body" /><rect x={-20} y={-38} width={76} height={12} rx={6} className="glyph-barrel" /><circle cx={-6} cy={0} r={24} className="glyph-turret" />{tank === "tiger" && <path d="M-47-19h22v38h-22zM22-19h22v38h-22z" className="glyph-detail" />}{tank === "t34" && <path d="M-36-16l22-13h30v29h-30z" className="glyph-detail" />}{tank === "sherman" && <circle cx={-6} cy={0} r={9} className="glyph-detail" />}</g></svg>;
+  return <img src={TANK_IMAGE_URLS[tank]} alt={TANKS[tank].name} aria-hidden="true" />;
 }
 
 function SpecBar({ label, value }: { label: string; value: number }) {
