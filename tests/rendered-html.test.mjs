@@ -13,13 +13,16 @@ test("server-renders the steel front game shell", async () => {
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/i);
   const html = await response.text();
-  assert.match(html, /<title>钢铁前线 1944 · 二战坦克大战<\/title>/i);
+  assert.match(html, /<title>坦克大战 1944 · 二战装甲战<\/title>/i);
   assert.match(html, /<canvas/i);
   assert.match(html, /钢铁前线/);
+  assert.match(html, /坦克大战/);
+  assert.match(html, /选择你的坦克/);
+  assert.match(html, /W\/S 前进后退/);
+  assert.match(html, /tank-sherman\.png/);
   assert.match(html, /M4A3E8 SHERMAN/);
   assert.match(html, /T-34-85/);
   assert.match(html, /TIGER I/);
   assert.match(html, /守住村口/);
-  assert.match(html, /WASD \/ 方向键移动/);
   assert.doesNotMatch(html, /飞机大战|当前战机|Codex|Building your site/);
 });
