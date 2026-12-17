@@ -48,6 +48,8 @@ const CAMPAIGN_STAGE_KEY = "plane-battle-campaign-stage";
 const STORY_PROGRESS_KEY = "plane-battle-story-progress";
 const GAME_VERSION = "1.5";
 const STORY_UNLOCK_STAGE = 10;
+const MAX_ACTIVE_ENEMIES = 7;
+const STORY_PLAYER_HEALTH_MULTIPLIER = 1.75;
 const SAVE_SCHEMA_VERSION = "1.0";
 const SAVE_VERSION_KEY = "plane-battle-save-version";
 const TUTORIAL_KEY = "plane-battle-tutorial-1.01";
@@ -2162,7 +2164,7 @@ function getStageTarget(stage: number) {
 }
 
 function getStageDifficulty(stage: number) {
-  return 1 + Math.floor(Math.max(0, stage - 1) * 0.64);
+  return 1 + Math.floor(Math.max(0, stage - 1) * 0.34);
 }
 
 function getStoryMission(faction: StoryFaction, stage: number) {
@@ -2215,19 +2217,21 @@ function getStoryProxyPlane(sprite?: Ww2SpriteKey): PlaneId {
 }
 
 function getStageWingmen(stage: number) {
-  return stage >= 2 && stage % 2 === 0 ? 2 : 0;
+  return clamp(6 + Math.floor(Math.max(0, stage - 1) / 2), 6, 10);
+}
+
+function getWingmanCount(mode: GameMode, stage: number) {
+  if (mode === "endless") return 8;
+  if (mode === "story") return clamp(8 + Math.floor(Math.max(0, stage - 1) / 3), 8, 10);
+  return getStageWingmen(stage);
 }
 
 function getEnemyActiveCap(state: GameState) {
-  if (state.mode === "stage" || state.mode === "story") {
-    if (state.mode === "story" && state.stage <= 2) return 5;
-    if (state.stage >= 15) return 8;
-    if (state.stage >= 9) return 7;
-    if (state.stage >= 5) return 6;
-    return 5;
+  if (state.mode === "endless") {
+    return clamp(2 + Math.floor(Math.max(0, state.difficulty - 1) / 4), 2, MAX_ACTIVE_ENEMIES);
   }
 
-  return 5 + Math.min(3, Math.floor(state.score / 9000));
+  return clamp(2 + Math.floor(Math.max(0, state.stage - 1) / 3), 2, MAX_ACTIVE_ENEMIES);
 }
 
 function getSpawnInterval(state: GameState) {
@@ -2457,7 +2461,8 @@ function createGameState(
   const storyMission = mode === "story" ? getStoryMission(storyFaction ?? "usa", stage) : null;
   const effectivePlane = storyMission ? getStoryProxyPlane(storyMission.playerSprite) : selectedPlane;
   const effectiveUpgrades = storyMission ? { ...defaultUpgrades } : upgrades;
-  const maxHp = getMaxHp(effectiveUpgrades, effectivePlane);
+  const baseMaxHp = getMaxHp(effectiveUpgrades, effectivePlane);
+  const maxHp = storyMission ? Math.round(baseMaxHp * STORY_PLAYER_HEALTH_MULTIPLIER) : baseMaxHp;
   const maxFuel = getMaxFuel(effectiveUpgrades, effectivePlane);
   const maxAmmoReserve = storyMission ? getWw2CannonAmmo(storyMission.playerSprite) : getMaxCannonAmmo(effectiveUpgrades, effectivePlane);
   const magazineSize = storyMission ? getWw2MagazineSize(storyMission.playerSprite) : getMagazineSize(effectivePlane);
@@ -2543,7 +2548,7 @@ function createGameState(
   };
 
   state.player.id = makeId(state);
-  const wingmen = mode === "story" ? Math.max(2, getStageWingmen(storyMission?.stage ?? stage)) : mode === "stage" ? getStageWingmen(stage) : 5;
+  const wingmen = getWingmanCount(mode, storyMission?.stage ?? stage);
   for (let index = 0; index < wingmen; index += 1) {
     const side = index % 2 === 0 ? -1 : 1;
     const ally = createAircraft(
@@ -2553,7 +2558,7 @@ function createGameState(
       side * 160,
       170 + index * 58,
       state.player.angle,
-      Math.round(maxHp * 0.62),
+      Math.round(maxHp * (storyMission ? 0.9 : 0.62)),
       speedStats.cruiseSpeed * 0.96,
       isStealthPlane(effectivePlane) ? 29 : isHeavyPlane(effectivePlane) ? 28 : 27,
     );
