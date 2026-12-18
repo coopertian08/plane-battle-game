@@ -1,3 +1,13 @@
+import {
+  modes,
+  gates,
+  hangars,
+  missions,
+  inventory,
+  loadProgress,
+  finish,
+  saveKey,
+} from "./campaign.js";
 import * as T from "three";
 import { fleet, aircraft, V, part } from "./models.js";
 import { world, maps } from "./world";
@@ -22,15 +32,19 @@ export function launch(root) {
 <button data-code="ShiftLeft">加速</button><button data-code="ControlLeft">减速</button>
 <button data-code="KeyM">导弹</button><button data-code="Space">机炮</button></div></div>
 <div class="brief"><section>
-<div class="serial">01 &nbsp; / &nbsp; AIR INTERCEPT</div>
+<div class="serial">FLIGHT OPS　 /　03</div>
 <h1>空域截击</h1>
-<div class="guide" id="objective">拦截来袭编队，击落 3 架敌机。</div>
+<div class="guide" id="objective"></div>
 <div id="options">
-<label for="plane">出击战机　/　AIRCRAFT</label><select id="plane">${names.map((n) => "<option>" + n + "</option>").join("")}</select>
-<label for="map">作战空域　/　SECTOR</label><select id="map">${maps.map((n) => "<option>" + n + "</option>").join("")}</select>
-</div>
+<div id="modes"></div>
+<label for="stage" id="stageTitle">作战关卡</label><select id="stage"></select>
+<label for="plane" id="fleetTitle">出击战机</label><select id="plane"></select>
+<label for="map" id="mapTitle">作战空域</label><select id="map">${maps.map((n) => "<option>" + n + "</option>").join("")}</select>
+<div id="mission"></div></div>
+<div id="reward"></div>
 <button class="primary" id="start">进入座舱　 →</button>
-<div class="guide">W / S　压低 / 拉起　　A / D　左右滚转<br>Q / E　偏航　　　　Shift / Ctrl　增减油门<br>空格　机炮　　M　导弹　　V　视角　　P　暂停<br>鼠标按住拖动操纵，触屏建议横屏</div>
+<div class="guide">左键 / 空格　机炮　　右键拖动　操纵　　M　导弹<br>R　切换目标　　V　视角　　P　暂停
+<div id="help">W / S　俯仰　　A / D　滚转　　Q / E　偏航<br>Shift / Ctrl　增减油门　　触屏请使用摇杆</div></div>
 <div style="margin-top:12px;display:flex;gap:8px"><button id="back" hidden>返回机库</button><button id="classic">经典 2D 版</button></div>
 </section></div></div>`;
   const $ = (s) => root.querySelector(s);
@@ -122,8 +136,28 @@ export function launch(root) {
     osc.start();
     osc.stop(audio.currentTime + 0.26);
   }
+  function record() {
+    progress = finish(progress, campaign, stage, hits);
+    try {
+      const stored = loadProgress(localStorage.getItem(saveKey));
+      progress = progress.map((n, i) => max(n, stored[i]));
+      localStorage.setItem(saveKey, JSON.stringify(progress));
+      saved = true;
+    } catch {
+      saved = false;
+    }
+  }
   function state(next, title) {
     mode = next;
+    $("#reward").textContent =
+      next === "over" && campaign === 1
+        ? "最高纪录　" + progress[1] + " 架"
+        : "";
+    $(".serial").textContent =
+      next === "menu"
+        ? "FLIGHT OPS　 /　03"
+        : modes[campaign] +
+          (campaign === 1 ? "" : "　 /　第 " + (stage + 1) + " 关");
     const flying = next === "fly";
     $(".brief").hidden = flying;
     $(".top").hidden = $(".touch").hidden = !flying;
@@ -132,7 +166,7 @@ export function launch(root) {
     $("h1").textContent = title || "空域截击";
     $("#objective").textContent =
       next === "menu"
-        ? "拦截来袭编队，击落 3 架敌机。"
+        ? ""
         : plane +
           "　 / 　击落 " +
           hits +
@@ -177,10 +211,148 @@ export function launch(root) {
     }
     scene = new T.Scene();
     land = world(scene, $("#map").selectedIndex, low);
+    land.index = $("#map").selectedIndex;
     select();
   }
-  map();
+  let progress = loadProgress(null),
+    saved = true;
+  try {
+    progress = loadProgress(localStorage.getItem(saveKey));
+  } catch {
+    saved = false;
+  }
+  let campaign = 0,
+    stage = 0,
+    mission,
+    wave,
+    waveStart,
+    won = false,
+    preferred = null,
+    mouseFire = false,
+    tap = false;
+  const chosen = ["歼-8", "歼-8", "P-40", "A6M Zero"];
+  function configure(m, level) {
+    if (progress[0] < gates[m]) return;
+    campaign = m;
+    const list = missions(m);
+    stage = Math.min(level ?? progress[m], progress[m], list.length - 1);
+    mission = list[stage];
+    $("#modes").innerHTML = modes
+      .map((label, i) => {
+        const blocked = progress[0] < gates[i];
+        const sub = blocked
+          ? "通关第 " + gates[i] + " 关解锁"
+          : i === 1
+            ? "最高击落 " + progress[i] + " 架"
+            : progress[i] + " / " + missions(i).length + " 已完成";
+        return (
+          '<button data-mode="' +
+          i +
+          '" aria-pressed="' +
+          (i === m) +
+          '" ' +
+          (blocked ? "disabled" : "") +
+          ">" +
+          label +
+          "<small>" +
+          sub +
+          "</small></button>"
+        );
+      })
+      .join("");
+    $("#stage").hidden = $("#stageTitle").hidden = m === 1;
+    $("#map").hidden = $("#mapTitle").hidden = m !== 1;
+    $("#stage").innerHTML = list
+      .map(
+        (a, i) =>
+          "<option " +
+          (progress[m] < i ? "disabled" : "") +
+          ">第 " +
+          (i + 1) +
+          " 关 · " +
+          a.title +
+          (progress[m] < i ? "　未解锁" : i < progress[m] ? "　✓" : "") +
+          "</option>",
+      )
+      .join("");
+    $("#stage").selectedIndex = stage;
+    if (m !== 1) $("#map").selectedIndex = mission.map;
+    const roster = inventory(m, progress);
+    $("#fleetTitle").textContent =
+      "出击战机　" +
+      roster.filter((a) => a.open).length +
+      " / " +
+      roster.length;
+    $("#plane").innerHTML = roster
+      .map(
+        (a) =>
+          '<option value="' +
+          a.name +
+          '" ' +
+          (a.open ? "" : "disabled") +
+          ">" +
+          a.name +
+          (a.open ? "" : "　·　通关第 " + a.requires + " 关解锁") +
+          "</option>",
+      )
+      .join("");
+    $("#plane").value = chosen[m];
+    $("#mission").textContent =
+      m === 1
+        ? "连续迎战来袭编队，每波结束补充弹药。"
+        : maps[mission.map] +
+          "　/　" +
+          ["尾追截击", "双翼夹击", "高空编队"][mission.type] +
+          "　/　" +
+          mission.waves +
+          " 波 · 共 " +
+          mission.goal +
+          " 架";
+    $("#reward").textContent = !saved
+      ? "无法写入存档，进度仅本次有效"
+      : m === 1
+        ? "挑战最高击落纪录"
+        : stage < progress[m]
+          ? "本关已完成，可重复挑战"
+          : mission.reward
+            ? "首通解锁　" + mission.reward
+            : "完成最终章";
+    if (land && land.index === $("#map").selectedIndex) select();
+    else map();
+  }
+  $("#modes").onclick = (e) => {
+    const b = e.target.closest("button");
+    if (b && !b.disabled) configure(Number(b.dataset.mode));
+  };
+  $("#stage").onchange = () => configure(campaign, $("#stage").selectedIndex);
+  configure(0);
+  function settle() {
+    won = true;
+    const old = progress[campaign];
+    record();
+    const unlock = progress[campaign] > old && mission.reward;
+    state("over", "任务完成");
+    const notice =
+      campaign === 0 && stage === 4
+        ? " · 无尽模式开放"
+        : campaign === 0 && stage === 9
+          ? " · 美日剧情开放"
+          : "";
+    $("#reward").textContent =
+      (unlock ? "已解锁　" + unlock + notice : "关卡完成") +
+      (saved ? "" : "　存档不可用");
+    if (unlock) chosen[campaign] = unlock;
+    $("#start").textContent =
+      stage + 1 < missions(campaign).length ? "下一关　 →" : "返回机库";
+  }
   function start() {
+    if (mode === "over" && won) {
+      if (stage + 1 >= missions(campaign).length) {
+        $("#back").click();
+        return;
+      }
+      configure(campaign, stage + 1);
+    }
     if (mode === "pause") {
       state("fly");
       return;
@@ -220,35 +392,54 @@ export function launch(root) {
     };
     ammo = vintage ? 760 : 520;
     missiles = vintage || plane === "F-117" ? 0 : 4;
-    for (let i = 0; i < 3; i++) {
-      const name =
-        names[
-          (vintage ? 30 : 0) +
-            ((names.indexOf(plane) + 12 + i * 3) % (vintage ? 10 : 30))
-        ];
+    wave = 0;
+    won = false;
+    lock = null;
+    spawn();
+    state("fly");
+  }
+  function spawn() {
+    model.userData.load(missiles);
+    wave++;
+    waveStart = elapsed;
+    preferred = null;
+    lock = null;
+    track = 0;
+    const count = campaign === 1 ? Math.min(3, wave) : mission.size;
+    for (let i = 0; i < count; i++) {
+      const name = vintage
+        ? hangars[campaign === 2 ? 3 : 2][(stage + i + wave) % 5]
+        : names[(names.indexOf(plane) + 12 + i * 3 + stage + wave - 1) % 30];
       const obj = aircraft(name);
       scene.add(obj);
       obj.position
         .copy(p.pos)
         .add(
           V(
-            [0, -245, 320][i],
-            [0, 75, -60][i],
+            [0, -245, 320][i] * (wave % 2 ? 1 : -1),
+            [0, 75, -60][i] + (mission.type === 2 ? 85 : 0),
             -[390, 700, 940][i] * (vintage ? 0.58 : 1),
-          ),
+          ).applyQuaternion(p.q),
         );
+      obj.position.y = max(
+        obj.position.y,
+        land.height(obj.position.x, obj.position.z) + 150,
+      );
       enemies.push({
         obj,
-        hp: 3,
-        vel: V(0, 0, -p.speed * 0.83),
+        hp: stage >= 18 ? 4 : 3,
+        name,
+        visible: true,
+        vel: forward(p.q).multiplyScalar(p.speed * 0.83),
         id: i,
-        next: 5 + i * 1.2,
+        next: elapsed + 5 + i * 1.2,
       });
     }
-    state("fly");
   }
   function clear() {
     keys.clear();
+    drag = null;
+    mouseFire = tap = false;
     aimX = aimY = 0;
     $(".pad i").style.transform = "";
   }
@@ -268,9 +459,13 @@ export function launch(root) {
   };
   $("#back").onclick = () => {
     state("menu");
-    map();
+    land.index = -1;
+    configure(campaign);
   };
-  $("#plane").onchange = select;
+  $("#plane").onchange = () => {
+    chosen[campaign] = $("#plane").value;
+    select();
+  };
   $("#map").onchange = map;
   listen(window, "blur", () => {
     if (mode === "fly") pause();
@@ -280,6 +475,12 @@ export function launch(root) {
   });
   listen(window, "keydown", (e) => {
     if (e.metaKey || e.altKey) return;
+    if (mode === "fly" && !e.repeat && e.code === "KeyR") {
+      const contacts = enemies.filter((e) => e.visible);
+      preferred =
+        contacts[(contacts.indexOf(preferred || lock) + 1) % contacts.length] ||
+        null;
+    }
     if (!e.repeat && ["KeyP", "Escape"].includes(e.code)) {
       pause();
       return;
@@ -298,26 +499,43 @@ export function launch(root) {
     };
     btn.onlostpointercapture = () => keys.delete(btn.dataset.code);
   }
-  for (const pad of [hud, $(".pad")]) {
-    let x, y;
-    pad.onpointerdown = (e) => {
-      pad.setPointerCapture(e.pointerId);
-      x = e.clientX;
-      y = e.clientY;
-    };
-    pad.onpointermove = (e) => {
-      if (!pad.hasPointerCapture(e.pointerId)) return;
-      const r = pad === hud ? 110 : 43;
-      aimX = clamp((e.clientX - x) / r, -1, 1);
-      aimY = clamp((e.clientY - y) / r, -1, 1);
-      $(".pad i").style.transform =
-        "translate(" + aimX * 38 + "px," + aimY * 38 + "px)";
-    };
-    pad.onlostpointercapture = () => {
+  hud.oncontextmenu = (e) => e.preventDefault();
+  let drag = null;
+  hud.onmousedown = (e) => {
+    if (mode !== "fly") return;
+    e.preventDefault();
+    if (e.button === 0) mouseFire = tap = true;
+    if (e.button === 2) drag = [e.clientX, e.clientY];
+  };
+  listen(window, "mouseup", (e) => {
+    if (e.button === 0) mouseFire = false;
+    if (e.button === 2) {
+      drag = null;
       aimX = aimY = 0;
-      $(".pad i").style.transform = "";
-    };
-  }
+    }
+  });
+  listen(window, "mousemove", (e) => {
+    if (mode === "fly" && drag && e.buttons & 2) {
+      aimX = clamp((e.clientX - drag[0]) / 110, -1, 1);
+      aimY = clamp((e.clientY - drag[1]) / 110, -1, 1);
+    }
+  });
+  const pad = $(".pad");
+  pad.onpointerdown = (e) => {
+    pad.setPointerCapture(e.pointerId);
+  };
+  pad.onpointermove = (e) => {
+    if (!pad.hasPointerCapture(e.pointerId)) return;
+    const rect = pad.getBoundingClientRect();
+    aimX = clamp((e.clientX - rect.left - rect.width / 2) / 43, -1, 1);
+    aimY = clamp((e.clientY - rect.top - rect.height / 2) / 43, -1, 1);
+    $(".pad i").style.transform =
+      "translate(" + aimX * 38 + "px," + aimY * 38 + "px)";
+  };
+  pad.onlostpointercapture = () => {
+    aimX = aimY = 0;
+    $(".pad i").style.transform = "";
+  };
   function shot(origin, vel, target = null, hostile = false) {
     const obj = part(
       scene,
@@ -408,7 +626,8 @@ export function launch(root) {
       return state("over", "撞击地面");
     if (max(abs(p.pos.x), abs(p.pos.z)) > 18100 || p.pos.y > 11500)
       return state("over", "飞离战区");
-    let best = 0.946,
+    if (preferred && preferred.hp <= 0) preferred = null;
+    let best = 0.969,
       selected = null;
     for (const e of enemies) {
       const pos = e.obj.position,
@@ -416,7 +635,27 @@ export function launch(root) {
         dist = to.length(),
         d = to.normalize(),
         alignment = -d.dot(dir);
-      if (alignment > best && dist < 4000) {
+      const offset = pos
+        .clone()
+        .sub(p.pos)
+        .applyQuaternion(p.q.clone().invert());
+      const az = Math.atan2(offset.x, -offset.z);
+      if (elapsed >= (e.scan || 0)) {
+        e.scan = elapsed + 0.09;
+        e.visible = dist < 3000;
+        for (let u = 0.04; e.visible && u < 1; u += 0.04) {
+          const sample = p.pos.clone().lerp(pos, u);
+          if (sample.y <= land.height(sample.x, sample.z)) e.visible = false;
+        }
+      }
+      if (
+        e.visible &&
+        (!e.echo || Math.cos(az - elapsed * PI) > 0.996 || lock === e)
+      ) {
+        e.echo = pos.clone();
+        e.ping = elapsed;
+      }
+      if (alignment > best && e.visible && (!preferred || preferred === e)) {
         best = alignment;
         selected = e;
       }
@@ -426,8 +665,17 @@ export function launch(root) {
         0.14 * sin(t * 0.31),
         -cos(t * 0.132),
       );
-      if (elapsed < 3 && e.id === 0) patrol.set(0, 0, -1);
-      if (dist > 1350 || (elapsed > 8 && sin(t * 0.22) > 0.25)) patrol.copy(d);
+      if (elapsed - waveStart < 3 && e.id === 0) patrol.copy(e.vel).normalize();
+      if (mission.type === 1 && elapsed - waveStart < 5 && e.id > 0) {
+        const side = e.id === 1 ? 1 : -1;
+        patrol
+          .set(side * (wave % 2 ? 1 : -1) * 0.42, -0.05, -1)
+          .applyQuaternion(p.q);
+      }
+      if (mission.type === 2 && elapsed - waveStart < 5) patrol.y = 0.16;
+
+      if (dist > 1350 || (elapsed - waveStart > 8 && sin(t * 0.22) > 0.25))
+        patrol.copy(d);
       const terrain = land.height(pos.x + e.vel.x * 3, pos.z + e.vel.z * 3);
       if (pos.y < terrain + 240 || pos.y < 180) patrol.y = 0.85;
       const prev = e.vel.clone().normalize();
@@ -442,6 +690,7 @@ export function launch(root) {
       e.obj.userData.animate(elapsed, e.vel.length());
       if (dist < 13) return state("over", "空中相撞");
       if (
+        e.visible &&
         elapsed > e.next &&
         dist < 1450 &&
         e.vel.clone().normalize().dot(d) > 0.91
@@ -454,11 +703,12 @@ export function launch(root) {
         e.next = elapsed + 0.32;
       }
     }
+    if (preferred && !preferred.visible) preferred = null;
     track = selected && lock === selected ? track + dt : 0;
     lock = selected;
     cool -= dt;
     burst -= dt;
-    if (key("Space") && cool <= 0 && ammo > 0) {
+    if ((key("Space") || mouseFire || tap) && cool <= 0 && ammo > 0) {
       shot(
         p.pos,
         dir
@@ -467,12 +717,14 @@ export function launch(root) {
           .addScaledVector(V().randomDirection(), 2),
       );
       cool = 0.066;
+      tap = false;
       ammo--;
       bang(0.046);
     }
     if (key("KeyM") && lock && track > 0.85 && missiles && burst <= 0) {
       shot(p.pos, dir.clone().multiplyScalar(p.speed + 410), lock);
       missiles--;
+      model.userData.load(missiles);
       burst = 1.1;
       bang(0.1);
     }
@@ -509,6 +761,7 @@ export function launch(root) {
           b.ttl = 0;
           if (e.hp <= 0) {
             hits++;
+            if (campaign === 1 && hits > progress[1]) record();
             blast(e.obj.position);
             scene.remove(e.obj);
             release(e.obj);
@@ -532,8 +785,14 @@ export function launch(root) {
     rounds = rounds.filter(alive);
     sparks = sparks.filter(alive);
     if (p.hp <= 0) state("over", "战机损毁");
-    else if (!enemies.length && sparks.length === 0) state("over", "截击成功");
-    else if (!ammo && !missiles && !rounds.length && enemies.length)
+    else if (!enemies.length && !sparks.length) {
+      if (wave >= mission.waves) settle();
+      else {
+        ammo = Math.min(vintage ? 760 : 520, ammo + 180);
+        if (!vintage && plane !== "F-117") missiles = min(4, missiles + 2);
+        spawn();
+      }
+    } else if (!ammo && !missiles && !rounds.length && enemies.length)
       state("over", "弹药耗尽");
   }
   function overlay() {
@@ -570,16 +829,52 @@ export function launch(root) {
     const sight = p.pos.clone().addScaledVector(f, 800).project(camera);
     const sy = cy * (1 - sight.y);
     c.textAlign = "left";
-    text(plane + "   " + hits + " / 3", 18, 28, "#fff");
+    c.fillStyle = "#041825b0";
+    c.fillRect(9, 9, w < 550 ? 159 : 208, 113);
     text(
-      "HP " + max(0, p.hp) + "   THR " + Math.round(p.throttle * 100) + "%",
+      plane +
+        " · " +
+        (first ? "座舱" : "追尾") +
+        "　" +
+        hits +
+        "/" +
+        (campaign === 1 ? "∞" : mission.goal),
       18,
-      50,
+      28,
+      "#fff",
     );
-    text("GUN " + ammo + "   MSL " + missiles, 18, 72);
-    text(first ? "座舱" : "追尾", 18, 94, "#fff");
+    text(
+      "机体 " + max(0, p.hp) + "%　油门 " + Math.round(p.throttle * 100) + "%",
+      18,
+      49,
+    );
+    text("机炮 " + ammo + " 发", 18, 71, ammo < 80 ? "#ff916d" : "#fff");
+    const armed = !vintage && plane !== "F-117";
+    const stateLabel = !armed
+      ? "无挂载"
+      : missiles === 0
+        ? "已耗尽"
+        : burst > 0
+          ? "冷却中"
+          : track > 0.85
+            ? "已锁定"
+            : lock
+              ? "锁定 " + Math.floor((track / 0.85) * 100) + "%"
+              : "搜索中";
+    text(
+      "导弹 " + missiles + " 枚　" + stateLabel,
+      18,
+      94,
+      track > 0.85 && missiles ? "#ffce6e" : "#fff",
+    );
+    if (armed)
+      for (let i = 0; i < 4; i++) {
+        c.fillStyle = i < missiles ? green : "#57717c";
+        c.fillRect(18 + i * 19, 104, 15, 5);
+      }
+    text("波次 " + wave, armed ? 102 : 18, 115);
     c.textAlign = "center";
-    if (w > 590) {
+    if (w > 790) {
       for (let i = -4; i <= 4; i++) {
         const deg = Math.round((yaw * 180) / PI / 5) * 5 + i * 5,
           x = cx + (deg - (yaw * 180) / PI) * 5;
@@ -617,6 +912,7 @@ export function launch(root) {
       sy + 2,
     );
     for (const e of enemies) {
+      if (!e.visible) continue;
       const delta = e.obj.position.clone().sub(camera.position),
         dist = delta.length(),
         local = delta.applyQuaternion(camera.quaternion.clone().invert());
@@ -628,7 +924,22 @@ export function launch(root) {
       if (local.z < 0 && x > 28 && x < w - 28 && y > 28 && y < h - 28) {
         c.strokeStyle = color;
         c.strokeRect(x - 15, y - 15, 30, 30);
-        text(Math.round(dist) + " m", x, y - 23, color);
+        text(
+          (preferred === e ? "◆ " : "") +
+            e.name +
+            "  " +
+            Math.round(dist) +
+            " m",
+          x,
+          y - 23,
+          color,
+        );
+        if (lock === e && !locked && missiles) {
+          c.strokeStyle = "#ffce6e";
+          c.beginPath();
+          c.arc(x, y, 23, -PI / 2, -PI / 2 + PI * 2 * min(1, track / 0.85));
+          c.stroke();
+        }
         if (locked) {
           ring(x, y, 23, color);
           text("LOCK", x, y + 40, color);
@@ -654,29 +965,84 @@ export function launch(root) {
         c.restore();
       }
     }
-    if (!vintage && w > 840 && h > 500) {
-      const x = w - 92,
-        y = h - 98,
-        r = 67;
-      c.fillStyle = "#071918bc";
+    if (!vintage) {
+      const range = enemies.some(
+        (e) => e.echo && e.echo.distanceTo(p.pos) > 1050,
+      )
+        ? 3000
+        : 1100;
+      const small = w < 850 || h < 510,
+        r = small ? 41 : 66,
+        x = w - r - 17,
+        y = h > 540 ? h - r - 64 : Math.max(110, h * 0.43);
+      c.fillStyle = "#041c20cc";
       c.beginPath();
       c.arc(x, y, r, 0, PI * 2);
       c.fill();
       ring(x, y, r);
-      ring(x, y, r / 2, "#7bb098");
-      line(x - r, y, x + r, y, "#7bb098");
-      line(x, y - r, x, y + r, "#7bb098");
+      ring(x, y, r / 2, "#498775");
+      line(x - r, y, x + r, y, "#498775");
+      line(x, y - r, x, y + r, "#498775");
+      for (let j = 0; j < 16; j++) {
+        const a = elapsed * PI - j * 0.035;
+        line(
+          x,
+          y,
+          x + r * sin(a),
+          y - r * cos(a),
+          "rgba(95,252,162," + (0.55 - j * 0.033) + ")",
+        );
+      }
       text("▲", x, y + 5);
       for (const e of enemies) {
-        const d = e.obj.position
+        if (!e.echo || elapsed - e.ping > 2.15) continue;
+        const d = e.echo
           .clone()
           .sub(p.pos)
           .applyQuaternion(p.q.clone().invert());
-        const scale = r / max(3000, Math.hypot(d.x, d.z));
+        const scale = r / range;
+        if (Math.hypot(d.x, d.z) > range) continue;
+        const X = x + d.x * scale,
+          Y = y + d.z * scale;
+        c.globalAlpha = max(0.28, 1 - (elapsed - e.ping) / 2.5);
         c.fillStyle = e === lock ? "#ffd053" : "#ff7561";
-        c.fillRect(x + d.x * scale - 3, y + d.z * scale - 3, 6, 6);
+        c.fillRect(X - 3, Y - 3, 6, 6);
+        if (e === preferred || e === lock) ring(X, Y, 7, "#ffcf63");
+        if (abs(d.y) > 80) text(d.y > 0 ? "+" : "−", X + 9, Y + 4);
+        c.globalAlpha = 1;
       }
-      text("3 km", x, y + r + 20);
+      text(range / 1000 + " km", x, y + r + 16);
+    }
+    const target =
+      preferred ||
+      lock ||
+      enemies
+        .filter((e) => e.visible)
+        .sort(
+          (a, b) =>
+            a.obj.position.distanceToSquared(p.pos) -
+            b.obj.position.distanceToSquared(p.pos),
+        )[0];
+    if (target && target.hp > 0) {
+      const d = target.obj.position.clone().sub(p.pos),
+        alt = Math.round(d.y);
+      const local = d.clone().applyQuaternion(p.q.clone().invert());
+      const hour =
+        (Math.round((Math.atan2(local.x, -local.z) * 6) / PI) + 12) % 12 || 12;
+      const info =
+        target.name +
+        " · " +
+        hour +
+        " 点钟 · " +
+        Math.round(d.length()) +
+        " m · " +
+        (alt >= 0 ? "+" : "") +
+        alt +
+        " m";
+      const width = c.measureText(info).width + 20;
+      c.fillStyle = "#061723ba";
+      c.fillRect(cx - width / 2, h - 37, width, 28);
+      text(info, cx, h - 18, "#ffda92");
     }
     const warning =
       p.speed < fleet[plane][9]
@@ -686,9 +1052,10 @@ export function launch(root) {
           : max(abs(p.pos.x), abs(p.pos.z)) > 15400
             ? "接近边界 · 请返航"
             : elapsed < 5
-              ? "瞄准白圈按空格开火　 / 　V 切换视角"
+              ? "瞄准白圈按左键开火　 / 　V 切换视角"
               : "";
-    if (warning) text(warning, cx, h * 0.18, "#fff3a8");
+    if (warning && (elapsed > 5 || w > 770))
+      text(warning, cx, max(65, h * 0.18), "#fff3a8");
     if (flash) {
       c.fillStyle = "rgba(255,40,0," + flash + ")";
       c.fillRect(0, 0, w, h);

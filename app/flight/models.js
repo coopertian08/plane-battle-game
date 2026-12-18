@@ -273,7 +273,8 @@ export function aircraft(name) {
       shell.position.x = side * l * 0.046;
     }
   }
-  const rotors = [];
+  const rotors = [],
+    stores = [];
   for (const s of [-1, 1]) {
     const tip = b * 0.5 * s,
       front = (root - 0.5) * l,
@@ -391,12 +392,63 @@ export function aircraft(name) {
     if (!prop && !stealth) {
       for (const f of [0.28, 0.39]) {
         const x = b * f * s,
-          z = end * 0.65;
-        box(g, metal, x, -0.18, z, 0.09, 0.35, 1.05);
-        ball(g, 0xc7cccc, x, -0.4, z, 0.105, 0.105, 1.56);
-        for (const a of [0, Math.PI / 2])
-          box(g, trim, x, -0.4, z + 1.12, 0.67, 0.035, 0.5).rotation.z = a;
+          z = front + sweep * l * f * 2 + 0.58;
+        box(g, metal, x, -0.18, z, 0.1, 0.36, 1.2);
+        const rail = new T.Group();
+        rail.position.set(x, -0.46, z);
+        g.add(rail);
+        loft(
+          rail,
+          0xd3d7d8,
+          [
+            [-1.72, 0, 0.01, 0.01],
+            [-1.31, 0, 0.105, 0.105],
+            [1.42, 0, 0.105, 0.105],
+            [1.49, 0, 0.08, 0.08],
+          ],
+          14,
+        );
+        for (const z of [-1.15, 0.68])
+          part(
+            rail,
+            new T.CylinderGeometry(0.111, 0.111, 0.09, 14),
+            0xdcae37,
+            0,
+            0,
+            z,
+          ).rotation.x = Math.PI / 2;
+        for (const a of [0, Math.PI / 2]) {
+          box(rail, trim, 0, 0, 1.12, 0.73, 0.035, 0.43).rotation.z = a;
+          box(rail, metal, 0, 0, -0.89, 0.39, 0.03, 0.23).rotation.z = a;
+        }
+        batch(rail);
+        stores.push(rail);
       }
+    }
+    if (!prop) {
+      // Louvered intake shoulders and wingtip position lights.
+      for (let i = 0; i < 7; i++)
+        box(
+          g,
+          metal,
+          s * w * 0.96,
+          0.09,
+          l * (-0.1 + i * 0.009),
+          0.07,
+          0.38,
+          0.055,
+        ).rotation.x = -0.33;
+      const lamp = ball(
+        g,
+        s === 1 ? 0x32f8aa : 0xff3629,
+        tip,
+        0.08,
+        end + chord * l * 0.4,
+        0.065,
+        0.06,
+        0.14,
+      );
+      lamp.material.emissive.copy(lamp.material.color);
     }
     if (has("float")) ball(g, trim, s * 1.7, -1.66, 0, 0.38, 0.41, 3.65);
   }
@@ -436,6 +488,19 @@ export function aircraft(name) {
         [0.465 * l, y, r, r],
       ]).position.x = x;
       box(g, black, x, y, -l * 0.19, 1.64 * r, 1.43 * r, 0.09);
+      for (let j = 0; j < 18; j++) {
+        const a = (j * Math.PI) / 9;
+        box(
+          g,
+          j % 2 ? metal : trim,
+          x + Math.sin(a) * r,
+          y + Math.cos(a) * r,
+          l * 0.46,
+          r * 0.29,
+          0.05,
+          l * 0.045,
+        ).rotation.z = -a;
+      }
       for (const [z, rad, color] of [
         [0.46, 1, metal],
         [0.485, 0.94, black],
@@ -521,6 +586,10 @@ export function aircraft(name) {
         );
     };
   });
+  g.userData.load = (count) =>
+    stores.forEach((rack, i) => {
+      rack.visible = [0, 2, 1, 3][i] < count;
+    });
   g.userData.animate = (t, v) =>
     rotors.forEach((a) => {
       if (prop) a.rotation.z = t * 37;

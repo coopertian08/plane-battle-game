@@ -184,3 +184,120 @@
     margin-top: 9px;
   }
 }
+#flight .brief {
+  padding: 3vh 4vw;
+  touch-action: pan-y;
+}
+#flight .brief section {
+  width: min(355px, 92vw);
+}
+#flight h1 {
+  font-size: clamp(28px, 3vw, 48px);
+  margin: 4px 0 10px;
+}
+#flight #modes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+  margin: 12px 0;
+}
+#flight #modes button {
+  text-align: left;
+  padding: 9px 12px;
+  font-weight: bold;
+  background: #0b2436c9;
+}
+#flight #modes small {
+  display: block;
+  font-size: 11px;
+  color: #bcced8;
+  margin-top: 4px;
+  font-weight: 400;
+}
+#flight #modes button[aria-pressed="true"] {
+  background: #254455;
+  border-color: #ffbf63;
+  box-shadow: inset 3px 0 #ffbf63;
+}
+#flight #modes button[aria-pressed="true"] small,
+#flight #reward {
+  color: #ffca7c;
+}
+#flight button:disabled {
+  cursor: default;
+  opacity: 0.67;
+}
+#flight #options label {
+  margin: 9px 0 4px;
+}
+#flight select {
+  font-size: 15px;
+  padding: 8px;
+}
+#flight .primary {
+  margin: 12px 0 8px;
+}
+#flight .guide {
+  font-size: 12px;
+  line-height: 1.65;
+}
+#flight #mission {
+  color: #ddedf5;
+  font-size: 13px;
+  margin-top: 10px;
+}
+#flight #reward {
+  font-size: 13px;
+  min-height: 18px;
+  margin-top: 5px;
+}
+#flight #classic,
+#flight #back {
+  font-size: 12px;
+  padding: 6px 10px;
+}
+#flight .top {
+  z-index: 2;
+}
+@media (max-height: 600px) {
+  #flight .brief {
+    padding: 8px 3vw;
+  }
+  #flight .brief section {
+    width: 300px;
+  }
+  #flight .guide {
+    font-size: 11px;
+    line-height: 1.4;
+  }
+  #flight #modes button {
+    padding: 4px 7px;
+    font-size: 13px;
+  }
+  #flight #modes small {
+    margin: 0;
+  }
+  #flight #modes,
+  #flight .primary {
+    margin: 6px 0;
+  }
+  #flight #options label {
+    margin: 4px 0 2px;
+  }
+  #flight select {
+    padding: 4px;
+  }
+  #flight #mission {
+    margin-top: 4px;
+  }
+  #flight h1 {
+    font-size: 23px;
+    margin: 0;
+  }
+  #flight .serial {
+    display: none;
+  }
+  #flight #help {
+    display: none;
+  }
+}

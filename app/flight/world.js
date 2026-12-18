@@ -167,12 +167,22 @@ gl_FragColor=vec4(c,1.);
   for (let j = -5; j <= 5; j++) {
     box(base, 0x7e8889, 214, 12, j * 186, 94, 24, 118);
     box(base, dark, 166, 9, j * 186, 2, 18, 95);
+    box(base, 0xe1b453, 109, 0.63, j * 186, 101, 0.12, 1.2);
+    for (let n = -3; n <= 3; n++) {
+      box(base, 0x9ca5a3, 164, 10, j * 186 + n * 14, 1, 20, 1);
+      box(base, 0x394c55, 214, 28.7, j * 186 + n * 14, 64, 0.5, 4);
+    }
     box(base, white, 214, 26, j * 186, 96, 5, 121);
   }
   box(base, white, -126, 29, 660, 20, 58, 20);
   box(base, 0x263543, -126, 61, 660, 34, 9, 34);
   box(base, white, -126, 67, 660, 36, 3, 36);
   box(base, dark, -126, 81, 660, 1, 28, 1);
+  for (const side of [-1, 1]) {
+    for (let i = -25; i <= 25; i++)
+      box(base, 0xfee593, side * 43, 1, i * 61, 1.8, 2, 1.8);
+    box(base, 0xdbc05a, 95 + side * 26, 0.67, 0, 1, 0.12, 2400);
+  }
   batch(base);
   base.position.set(baseX, 25, 0);
   scene.add(base);

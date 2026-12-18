@@ -43,3 +43,65 @@ test("distinct terrain, usable runway and safe spawn in every sector", () => {
   }
   assert.equal(profiles.size, maps.length);
 });
+
+import {
+  finish,
+  gates,
+  inventory,
+  loadProgress,
+  missions,
+  hangars,
+} from "../app/flight/campaign.js";
+
+test("campaign advances once per first clear and survives reload", () => {
+  let p = loadProgress(null);
+  assert.deepEqual(
+    inventory(0, p)
+      .filter((x) => x.open)
+      .map((x) => x.name),
+    ["歼-8", "F-16", "MiG-29"],
+  );
+  assert.deepEqual(finish(p, 0, 1, 100), p);
+  assert.deepEqual(finish(p, 0, 0, 0), p);
+  assert.deepEqual(finish(p, 2, 0, 100), p);
+  assert.deepEqual(finish(p, 1, 0, 100), p);
+  assert.equal(missions(0).length, 27);
+  assert.deepEqual(gates, [0, 5, 10, 10]);
+  for (const [i, mission] of missions(0).entries()) {
+    assert.equal(
+      inventory(0, p).find((x) => x.name === mission.reward).open,
+      false,
+    );
+    p = loadProgress(JSON.stringify(finish(p, 0, i, mission.goal)));
+    assert.equal(p[0], i + 1);
+    assert.deepEqual(finish(p, 0, i, mission.goal), p);
+    assert.equal(inventory(0, p).filter((x) => x.open).length, 4 + i);
+    assert.equal(
+      inventory(1, p).find((x) => x.name === mission.reward).open,
+      true,
+    );
+  }
+  p = finish(p, 1, 0, 42);
+  assert.equal(finish(p, 1, 0, 2)[1], 42);
+  for (const mode of [2, 3]) {
+    for (const [i, mission] of missions(mode).entries())
+      p = finish(p, mode, i, mission.goal);
+    assert.equal(inventory(mode, p).filter((x) => x.open).length, 5);
+  }
+  assert.deepEqual(p, [27, 42, 6, 6]);
+  assert.deepEqual(
+    new Set(hangars.flat().filter(Boolean)),
+    new Set(Object.keys(fleet)),
+  );
+  assert.deepEqual(loadProgress("invalid"), [0, 0, 0, 0]);
+});
+test("missiles detach and reload in successive waves", () => {
+  const plane = aircraft("歼-8");
+  for (const count of [4, 3, 2, 1, 0, 2, 4]) {
+    plane.userData.load(count);
+    assert.equal(
+      plane.children.filter((x) => x.isGroup && x.visible).length,
+      count,
+    );
+  }
+});
