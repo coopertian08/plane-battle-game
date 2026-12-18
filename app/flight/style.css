@@ -301,3 +301,120 @@
     display: none;
   }
 }
+#flight #funds {
+  color: #ffca80;
+  font: bold 13px monospace;
+}
+#flight #tools,
+#flight #tabs {
+  display: flex;
+  gap: 5px;
+  margin: 9px 0;
+}
+#flight #tools button,
+#flight #tabs button {
+  flex: 1;
+  padding: 7px 3px;
+  font-weight: bold;
+  font-size: 14px;
+}
+#flight #depot {
+  margin: auto;
+  color: #f6fbff;
+  background: linear-gradient(140deg, #243d4c, #091623);
+  width: min(610px, 95vw);
+  max-height: 93dvh;
+  padding: 18px;
+  border: 1px solid #65808c;
+  border-radius: 10px;
+  touch-action: pan-y;
+}
+#flight #depot::backdrop {
+  background: #03101bb8;
+  backdrop-filter: blur(5px);
+}
+#flight #depot header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 14px;
+}
+#flight #stock {
+  overflow: auto;
+  max-height: calc(93dvh - 190px);
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+}
+#flight #stock article {
+  padding: 12px 3px;
+  border-top: 1px solid #ffffff25;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#flight #stock small {
+  display: block;
+  color: #adc3d3;
+  line-height: 1.6;
+  margin-top: 4px;
+}
+#flight #stock button {
+  white-space: nowrap;
+  font-size: 13px;
+}
+#flight #stock button:enabled,
+#flight #tabs button[aria-pressed="true"] {
+  background: #ffbf63;
+  color: #162636;
+  font-weight: bold;
+}
+#flight #receipt {
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 12px 0;
+  color: #ffd598;
+}
+#flight #stock button:disabled {
+  opacity: 0.45;
+}
+#flight #depot[open] {
+  display: block;
+}
+#flight .brief {
+  touch-action: pan-y;
+}
+#flight .top button {
+  padding: 7px 9px;
+  font-size: 13px;
+}
+@media (max-width: 640px) {
+  #flight .top {
+    flex-direction: column;
+  }
+  #flight #depot {
+    padding: 10px;
+  }
+}
+#flight #inspect {
+  position: absolute;
+  bottom: 5%;
+  right: 6%;
+  font: 12px monospace;
+  background: #102736ad;
+}
+@media (min-width: 750px) {
+  #flight .brief {
+    cursor: grab;
+    touch-action: none;
+  }
+  #flight .brief section {
+    cursor: auto;
+    touch-action: pan-y;
+  }
+}
+@media (max-width: 749px) {
+  #flight #inspect {
+    display: none;
+  }
+}

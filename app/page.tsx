@@ -5307,7 +5307,16 @@ export default function Home() {
     let active = true;
     let dispose: (() => void) | undefined;
     import("./flight/game.js").then(({ launch }) => {
-      if (active) dispose = launch(root.current);
+      if (active) dispose = launch(root.current, {
+        upgradeCatalog, shopPacks, dailyRewards, PLANE_IDS, getStageReward,
+        getUpgradeRequirement, getPlaneUnlockRequirement, formatUpgradeRequirement,
+        formatPlaneRequirement, canAffordUpgrade, canAffordPlane, rollShopPack,
+        settleInventoryReward, convertUnlockedPlaneBlueprints, formatReward,
+        canClaimDaily, getNextDailyDay, getGiftPlane, getTodayKey, rollPlaneBlueprint,
+        sanitizeInventory, sanitizeUpgrades, readPlaneUpgrades, readInventory,
+        readDailyCheckin, readUnlockedPlanes,
+        initialCredits: () => Number(localStorage.getItem(CREDITS_KEY) ?? 300),
+      });
     }).catch((error) => {
       console.error(error);
       if (active) setMode("error");

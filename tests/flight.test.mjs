@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Scene, Box3 } from "three";
-import { aircraft, fleet } from "../app/flight/models.js";
+import { aircraft, fleet, missileModel } from "../app/flight/models.js";
 import { world, maps } from "../app/flight/world.js";
 
 test("all aircraft have finite geometry, a full wingspan and upright tails", () => {
@@ -97,11 +97,23 @@ test("campaign advances once per first clear and survives reload", () => {
 });
 test("missiles detach and reload in successive waves", () => {
   const plane = aircraft("歼-8");
-  for (const count of [4, 3, 2, 1, 0, 2, 4]) {
+  for (const count of [8, 7, 6, 5, 4, 3, 2, 1, 0, 2, 4]) {
     plane.userData.load(count);
     assert.equal(
       plane.children.filter((x) => x.isGroup && x.visible).length,
       count,
     );
   }
+});
+
+test("external stores launch from independent positions and have a finned body", () => {
+  const jet = aircraft("F-16");
+  const mounts = Array.from({ length: 8 }, (_, i) =>
+    jet.userData.hardpoint(i + 1),
+  );
+  assert.equal(new Set(mounts.map((v) => v.x)).size, 8);
+  assert.ok(mounts.every((v, i) => v.y < 0 && v.x * mounts[i ^ 1].x < 0));
+  const m = new Box3().setFromObject(missileModel());
+  assert.ok(m.max.z - m.min.z > 3);
+  assert.ok(m.max.x - m.min.x > 0.45);
 });

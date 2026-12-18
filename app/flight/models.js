@@ -197,6 +197,82 @@ export function batch(g) {
   for (const { mat, geos } of groups.values())
     part(g, mergeGeometries(geos), mat);
 }
+
+// Cambered, tapered airfoil stations. Coordinates are in airframe space.
+function airfoil(g, color, sections) {
+  const pts = [],
+    idx = [],
+    N = 40;
+  sections.forEach(([x, y, front, back, t], i) => {
+    for (let j = 0; j < N; j++) {
+      const a = (j * 2 * Math.PI) / N,
+        u = (1 - Math.cos(a)) / 2;
+      pts.push(
+        x,
+        y + t * Math.sin(a) * (1 - 0.76 * u),
+        front + u * (back - front),
+      );
+      const k = i * N + j,
+        b = i * N + ((j + 1) % N);
+      if (i) idx.push(k - N, b - N, k, b - N, b, k);
+    }
+  });
+  const geo = new T.BufferGeometry();
+  geo.setAttribute("position", new T.Float32BufferAttribute(pts, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return part(g, geo, color);
+}
+export function missileModel() {
+  const m = new T.Group();
+  loft(
+    m,
+    0xe7e9e4,
+    [
+      [-1.81, 0, 0.012, 0.012],
+      [-1.63, 0, 0.068, 0.068],
+      [-1.36, 0, 0.114, 0.114],
+      [1.38, 0, 0.114, 0.114],
+      [1.52, 0, 0.094, 0.094],
+    ],
+    24,
+  );
+  for (const [z, c] of [
+    [-1.33, 0x293038],
+    [-0.84, 0xf3ac23],
+    [0.68, 0x924726],
+    [1.51, 0x363a41],
+  ]) {
+    part(
+      m,
+      new T.CylinderGeometry(0.118, 0.118, 0.083, 20),
+      c,
+      0,
+      0,
+      z,
+    ).rotation.x = Math.PI / 2;
+  }
+  for (let i = 0; i < 4; i++) {
+    for (const [z, r, len] of [
+      [0.81, 0.41, 0.58],
+      [-0.7, 0.24, 0.36],
+    ]) {
+      panel(
+        m,
+        0x687480,
+        [
+          [0.09, z],
+          [r, z + len * 0.63],
+          [r, z + len],
+          [0.09, z + len],
+        ],
+        0.022,
+      ).rotation.z = (i * Math.PI) / 2 + Math.PI / 4;
+    }
+  }
+  batch(m);
+  return m;
+}
 export function aircraft(name) {
   const [l, b, root, sweep, chord, count, fins, layout] = fleet[name],
     has = (k) => layout.includes(k),
@@ -211,16 +287,16 @@ export function aircraft(name) {
           ? 0x829cae
           : stealth
             ? 0x697984
-            : 0x9da8ae;
+            : 0xaebbc2;
   const trim = new T.Color(skin).multiplyScalar(0.63).getHex(),
     black = 0x1c262b,
     metal = 0x414d53,
     glass = 0x143444;
-  const w = l * (prop ? 0.067 : has("light") ? 0.048 : stealth ? 0.078 : 0.057),
-    h = l * 0.054,
-    cz = -l * (prop ? 0.09 : 0.256),
-    cw = w * 0.58,
-    cl = l * (has("tandem") ? 0.163 : 0.108);
+  const w = l * (prop ? 0.067 : has("light") ? 0.042 : stealth ? 0.065 : 0.044),
+    h = l * (prop ? 0.054 : 0.045),
+    cz = -l * (prop ? 0.09 : 0.274),
+    cw = prop ? w * 0.58 : Math.min(0.56, w * 0.69),
+    cl = l * (has("tandem") ? 0.123 : 0.081);
   const rings = [
     [
       -0.5,
@@ -235,44 +311,137 @@ export function aircraft(name) {
     [0.29, 0, prop ? 0.6 : 0.9, prop ? 0.65 : 0.86],
     [0.49, 0, prop ? 0.13 : count === 1 ? 0.59 : 0.34, prop ? 0.25 : 0.53],
   ];
-  const stations = rings.map(([z, y, a, d]) => [z * l, y * h, a * w, d * h]);
-  loft(g, trim, stations.slice(0, 2));
-  loft(g, skin, stations.slice(1), has("facet") ? 6 : 24);
-  if (has("cone"))
-    ball(g, black, 0, 0, -l * 0.49, w * 0.48, h * 0.48, l * 0.057);
-  ball(g, glass, 0, h * 0.84, cz, cw, h * 0.72, cl);
-  for (const t of [-0.5, 0.45])
+  const chin = name === "F-16" || name === "歼-10";
+  const narrow = name === "歼-8" || has("cone");
+  const fighter = [
+    [-0.51, -0.28, 0.008, 0.008],
+    [-0.484, -0.22, 0.29, 0.22],
+    [-0.437, -0.13, 0.6, 0.52],
+    [-0.376, -0.05, 0.7, 0.67],
+    [-0.31, 0.025, 0.82, 0.8],
+    [-0.24, 0.035, 0.94, 0.95],
+    [-0.14, 0, 1, 1.04],
+    [-0.045, 0, 1.04, 1.02],
+    [0.08, 0, 1, 0.96],
+    [0.21, 0, 0.95, 0.87],
+    [0.31, 0, 0.82, 0.75],
+    [0.405, -0.14, count === 1 ? 0.8 : 0.46, 0.55],
+    [0.47, -0.26, count === 1 ? 0.7 : 0.22, count === 1 ? 0.49 : 0.24],
+    [0.487, -0.26, 0.04, 0.04],
+  ];
+  const stations = (prop || has("cone") ? rings : fighter).map(
+    ([z, y, a, d]) => [z * l, y * h, a * w, d * h],
+  );
+  const split = prop || has("cone") ? 1 : 3;
+  loft(g, trim, stations.slice(0, split + 1), 32);
+  loft(g, skin, stations.slice(split), has("facet") ? 8 : 36);
+  if (has("cone")) {
+    part(g, new T.CircleGeometry(w * 0.82, 32), black, 0, 0, -l * 0.5);
+    ball(g, trim, 0, 0, -l * 0.496, w * 0.55, h * 0.55, l * 0.075);
+  }
+  if (!prop) {
+    if (!stealth)
+      part(
+        g,
+        new T.CylinderGeometry(0.008, 0.029, 0.97, 10),
+        metal,
+        0,
+        -0.28 * h,
+        -l * 0.522,
+      ).rotation.x = -Math.PI / 2;
+    loft(g, skin, [
+      [-0.22 * l, 0.66 * h, cw * 0.77, h * 0.36],
+      [-0.12 * l, 0.73 * h, cw * 0.86, h * 0.47],
+      [0.09 * l, 0.68 * h, cw * 0.54, h * 0.3],
+      [0.31 * l, 0.57 * h, 0.07, 0.1],
+    ]);
+    // Intake lips, recessed ducts and diverter plates.
+    if (!has("cone"))
+      for (const side of chin ? [0] : [-1, 1]) {
+        const x = side * w * (narrow ? 0.95 : 1.18),
+          y = chin ? -h * 1.03 : has("flanker") ? -h * 0.68 : -h * 0.18,
+          z = l * (chin ? -0.215 : has("flanker") ? -0.134 : -0.205);
+        const a = w * (chin ? 0.99 : narrow ? 0.5 : 0.66),
+          d = h * (chin ? 0.47 : narrow ? 0.62 : 0.69);
+        const n = stealth ? 6 : 32;
+        loft(
+          g,
+          skin,
+          [
+            [z, y, a, d],
+            [z + 0.14, y, a * 1.03, d * 1.04],
+            [0.015 * l, y * 0.82, a * 1.16, d * 1.15],
+            [0.26 * l, y * 0.48, a * 0.73, d * 0.81],
+            [0.41 * l, y * 0.42, a * 0.07, d * 0.3],
+          ],
+          n,
+        ).position.x = x;
+        const rim = part(
+          g,
+          new T.RingGeometry(0.85, 1.035, n),
+          trim,
+          x,
+          y,
+          z - 0.012,
+        );
+        rim.scale.set(a, d, 1);
+        const inset = part(
+          g,
+          new T.CircleGeometry(0.875, n),
+          0x080f14,
+          x,
+          y,
+          z - 0.016,
+        );
+        inset.scale.set(a, d, 1);
+        if (side)
+          box(g, trim, x - side * a * 0.7, y, z + 0.35, 0.038, d * 2, 0.86);
+      }
+  }
+  const canopy = [
+    [-1, 0.69, 0.025, 0.02],
+    [-0.83, 0.805, 0.57, 0.21],
+    [-0.53, 0.89, 0.9, 0.41],
+    [-0.17, 0.93, 1, 0.535],
+    [0.28, 0.96, 0.98, 0.55],
+    [0.65, 0.965, 0.87, 0.435],
+    [1, 0.94, 0.61, 0.16],
+    [1.13, 0.91, 0.08, 0.02],
+  ];
+  loft(
+    g,
+    glass,
+    canopy.map(([z, y, a, d]) => [cz + cl * z, h * y, cw * a, h * d]),
+    32,
+  );
+  for (const [z, y, a, d] of [canopy[2], canopy[5]]) {
     tube(
       g,
       metal,
-      Array.from({ length: 15 }, (_, j) => {
-        const a = (Math.PI * j) / 14;
-        return V(
-          cw * 0.9 * Math.cos(a),
-          h * (0.84 + 0.65 * Math.sin(a)),
-          cz + t * cl,
-        );
+      Array.from({ length: 19 }, (_, j) => {
+        const r = (Math.PI * j) / 18;
+        return V(cw * a * Math.cos(r), h * (y + d * Math.sin(r)), cz + z * cl);
       }),
-      0.036,
+      0.025,
     );
-  // Blend the wing roots into the engine shoulders.
-  if (!prop && count === 2) {
+  }
+  if (!prop && count === 2)
     for (const side of [-1, 1]) {
-      const shell = loft(
+      const x = side * l * (has("flanker") ? 0.072 : 0.046);
+      loft(
         g,
         skin,
         [
-          [-0.26 * l, 0.06, 0.18, 0.12],
-          [-0.18 * l, 0.02, 0.52, 0.31],
-          [0.05 * l, 0, w * 0.91, h * 0.74],
-          [0.29 * l, 0, w * 0.76, h * 0.65],
-          [0.44 * l, -0.12, w * 0.52, h * 0.46],
+          [-0.18 * l, 0.02, 0.11, 0.07],
+          [-0.07 * l, 0, w * 0.83, h * 0.66],
+          [0.12 * l, 0, w * 1.03, h * 0.83],
+          [0.29 * l, 0, w * 0.93, h * 0.76],
+          [0.435 * l, -0.12, w * 0.62, h * 0.47],
         ],
-        12,
-      );
-      shell.position.x = side * l * 0.046;
+        24,
+      ).position.x = x;
     }
-  }
+  const finsToMark = [];
   const rotors = [],
     stores = [];
   for (const s of [-1, 1]) {
@@ -294,17 +463,26 @@ export function aircraft(name) {
     g.add(wing);
     wing.position.set(s * w * 0.45, has("high") ? h * 1.45 : 0, front);
     const span = tip - s * w * 0.45;
-    panel(
-      wing,
-      skin,
+    if (!prop && !narrow && !has("facet")) {
+      const reach = has("flanker") || has("navy") || chin ? 0.285 : 0.215;
+      airfoil(g, skin, [
+        [s * w * 0.44, 0.045, -l * reach, rear, h * 0.47],
+        [s * b * 0.137, 0.035, front - 0.025 * l, rear - 0.018 * l, h * 0.18],
+        [s * b * 0.27, 0.035, front + sweep * l * 0.54, back - 0.03 * l, 0.02],
+      ]);
+    }
+    airfoil(wing, skin, [
+      [0, 0, 0, rear - front, h * 0.23],
       [
-        [0, 0],
-        [span, end - front],
-        [span, back - front],
-        [0, rear - front],
+        span * 0.38,
+        0.032,
+        (end - front) * 0.38,
+        (rear - front) * 0.62 + (back - front) * 0.38,
+        h * 0.15,
       ],
-      l * 0.009,
-    );
+      [span * 0.985, 0.053, (end - front) * 0.985, back - front, 0.055],
+      [span, 0.053, end - front, back - front, 0.005],
+    ]);
     panel(
       wing,
       trim,
@@ -314,7 +492,7 @@ export function aircraft(name) {
         [span * 0.94, back - front - 0.009 * l],
         [0, rear - front - 0.009 * l],
       ],
-      l * 0.0096,
+      l * 0.0042,
     );
     for (let i = 1; i <= 3; i++) {
       const f = i * 0.215;
@@ -322,7 +500,7 @@ export function aircraft(name) {
         wing,
         trim,
         span * f,
-        l * 0.0095,
+        l * 0.0055,
         (2 * sweep * l * f + (rear - front) * (1 - f) + l * chord * f) * 0.5,
         0.018,
         0.012,
@@ -331,13 +509,41 @@ export function aircraft(name) {
     }
     const insignia = part(
       wing,
-      new T.RingGeometry(0.19, 0.33, 24),
+      new T.RingGeometry(0.215, 0.38, 32),
       name.startsWith("歼") || name === "A6M Zero" ? 0xbe3527 : 0x374858,
       span * 0.67,
-      l * 0.011,
+      h * 0.089 + 0.06,
       sweep * l * 0.67 + l * 0.072,
     );
     insignia.rotation.x = -Math.PI / 2;
+    if (!prop) {
+      const emblem = Array.from({ length: 10 }, (_, j) => {
+        const angle = (j * Math.PI) / 5,
+          r = j % 2 ? 0.092 : 0.21;
+        return [
+          insignia.position.x + r * Math.sin(angle),
+          insignia.position.z - r * Math.cos(angle),
+        ];
+      });
+      panel(
+        wing,
+        name.startsWith("歼") ? 0xb13a2d : 0xece7dc,
+        emblem,
+        0.006,
+      ).position.y = insignia.position.y + 0.002;
+      // Actuator fairings under the trailing edge.
+      for (const f of [0.36, 0.58, 0.81])
+        ball(
+          wing,
+          trim,
+          span * f,
+          -0.046,
+          (rear - front) * (1 - f) + (back - front) * f - 0.24,
+          0.066,
+          0.081,
+          0.49,
+        );
+    }
     batch(wing);
     if (has("swing")) rotors.push(wing);
     if (!has("swing")) {
@@ -383,6 +589,7 @@ export function aircraft(name) {
       fin.rotation.z =
         s * (Math.PI / 2 - (stealth ? 0.43 : fins === 2 ? 0.15 : 0));
       fin.position.set(fins === 1 ? 0 : s * l * 0.083, 0.26, 0);
+      finsToMark.push({ x: fin.position.x, angle: fin.rotation.z, s });
       const stripe = box(g, trim, 0, 0, l * 0.407, 0.13, l * 0.016, l * 0.078);
       stripe.position.x =
         fin.position.x + s * l * 0.126 * Math.cos(fin.rotation.z);
@@ -390,38 +597,13 @@ export function aircraft(name) {
       stripe.rotation.z = fin.rotation.z - (s * Math.PI) / 2;
     }
     if (!prop && !stealth) {
-      for (const f of [0.28, 0.39]) {
+      for (const f of [0.29, 0.395, 0.202, 0.464]) {
         const x = b * f * s,
           z = front + sweep * l * f * 2 + 0.58;
         box(g, metal, x, -0.18, z, 0.1, 0.36, 1.2);
-        const rail = new T.Group();
+        const rail = missileModel();
         rail.position.set(x, -0.46, z);
         g.add(rail);
-        loft(
-          rail,
-          0xd3d7d8,
-          [
-            [-1.72, 0, 0.01, 0.01],
-            [-1.31, 0, 0.105, 0.105],
-            [1.42, 0, 0.105, 0.105],
-            [1.49, 0, 0.08, 0.08],
-          ],
-          14,
-        );
-        for (const z of [-1.15, 0.68])
-          part(
-            rail,
-            new T.CylinderGeometry(0.111, 0.111, 0.09, 14),
-            0xdcae37,
-            0,
-            0,
-            z,
-          ).rotation.x = Math.PI / 2;
-        for (const a of [0, Math.PI / 2]) {
-          box(rail, trim, 0, 0, 1.12, 0.73, 0.035, 0.43).rotation.z = a;
-          box(rail, metal, 0, 0, -0.89, 0.39, 0.03, 0.23).rotation.z = a;
-        }
-        batch(rail);
         stores.push(rail);
       }
     }
@@ -480,14 +662,14 @@ export function aircraft(name) {
       }
       ball(g, metal, x, y, z - 0.38, 0.23, 0.23, 0.31);
     } else {
-      const y = -h * 0.36;
+      const y = -h * 0.29;
       loft(g, trim, [
-        [-0.19 * l, y, r * 1.08, r * 0.85],
+        [-0.1 * l, y, r * 0.34, r * 0.41],
         [0.045 * l, y, r * 1.34, r * 1.17],
         [0.39 * l, y, r * 1.05, r],
         [0.465 * l, y, r, r],
       ]).position.x = x;
-      box(g, black, x, y, -l * 0.19, 1.64 * r, 1.43 * r, 0.09);
+
       for (let j = 0; j < 18; j++) {
         const a = (j * Math.PI) / 9;
         box(
@@ -581,15 +763,58 @@ export function aircraft(name) {
         float width=max(fwidth(d),.001);
         float seam=(1.-smoothstep(.001,.006+width,d))*min(1.,.012/width);
         float panel=fract(sin(dot(floor(cell),vec2(17.13,47.7)))*1234.);
-        diffuseColor.rgb*=1.03-.12*panel-.55*seam;
+        float camo=sin(plate.x*1.6+cos(plate.y*1.35))+cos(plate.y*1.18+sin(plate.x*1.2));
+        diffuseColor.rgb*=1.16-.09*panel-.64*seam-.19*smoothstep(.17,.27,camo);
+        diffuseColor.rgb+=.045*smoothstep(1.16,1.23,camo);
       `,
         );
     };
   });
+  // Paint the unit number on both faces of each stabilizer.
+  if (typeof document !== "undefined") {
+    const label = document.createElement("canvas");
+    label.width = 256;
+    label.height = 128;
+    const ctx = label.getContext("2d");
+    ctx.textAlign = "center";
+    ctx.fillStyle = prop ? "#edece4" : "#283642";
+    ctx.font = "bold 72px monospace";
+    ctx.fillText(String(201 + Object.keys(fleet).indexOf(name)), 128, 99);
+    ctx.fillRect(55, 18, 146, 7);
+    const tex = new T.CanvasTexture(label);
+    tex.colorSpace = T.SRGBColorSpace;
+    for (const { x, angle, s } of finsToMark)
+      for (const face of [-1, 1]) {
+        const m = part(
+          g,
+          new T.PlaneGeometry(l * 0.098, l * 0.049),
+          new T.MeshBasicMaterial({
+            map: tex,
+            transparent: true,
+            depthWrite: false,
+          }),
+        );
+        const dx = s * l * 0.085,
+          dy = face > 0 ? 0.118 : -0.002;
+        m.position.set(
+          x + dx * Math.cos(angle) - dy * Math.sin(angle),
+          0.26 + dx * Math.sin(angle) + dy * Math.cos(angle),
+          l * 0.385,
+        );
+        m.rotation.order = "ZXY";
+        m.rotation.z = angle - (s * Math.PI) / 2;
+        m.rotation.y = (-s * face * Math.PI) / 2;
+      }
+  }
+  const order = [0, 2, 4, 6, 1, 3, 5, 7];
+  g.userData.hardpoint = (n) =>
+    stores[order.indexOf(n - 1)]?.position.clone() ??
+    V((n % 2 ? 1 : -1) * w, -h, 0);
   g.userData.load = (count) =>
     stores.forEach((rack, i) => {
-      rack.visible = [0, 2, 1, 3][i] < count;
+      rack.visible = order[i] < count;
     });
+  g.userData.load(4);
   g.userData.animate = (t, v) =>
     rotors.forEach((a) => {
       if (prop) a.rotation.z = t * 37;
