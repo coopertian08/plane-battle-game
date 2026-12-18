@@ -30,6 +30,7 @@ export function depot($, rules, modern, onChange) {
   };
   data.bag = rules.sanitizeInventory(data.bag);
   data.cash = Math.max(0, Math.floor(Number(data.cash) || 0));
+  data.vintagePlans ??= {};
   function persist() {
     try {
       localStorage.setItem(key, JSON.stringify(data));
@@ -46,7 +47,6 @@ export function depot($, rules, modern, onChange) {
   }
   function sync(roster) {
     for (const a of roster) {
-      if (!names[id(a.name)]) continue;
       if (a.open) data.owned[id(a.name)] = true;
       if (data.owned[id(a.name)]) a.open = true;
     }
@@ -208,6 +208,8 @@ export function depot($, rules, modern, onChange) {
       if (!list.length) html = "<p>现代战机已全部解锁</p>";
     } else {
       html = row("通用材料 × " + bag.materials, "用于战机解锁和高级改装");
+      for (const n of Object.keys(data.vintagePlans))
+        html += row(n + " 蓝图", "前往机库解锁");
       for (const a of rules.upgradeCatalog)
         html += row(a.label + "蓝图", "库存 × " + bag.upgradeBlueprints[a.key]);
       for (const k of rules.PLANE_IDS)
@@ -243,6 +245,76 @@ export function depot($, rules, modern, onChange) {
   $("#closeDepot").onclick = () => $("#depot").close();
   return {
     sync,
+    migrate(groups, progress) {
+      if (data.hangarVersion) return;
+      for (const m of [0, 2, 3])
+        groups[m]
+          .slice(0, (m === 0 ? 3 : 1) + progress[m])
+          .forEach((n) => (data.owned[id(n)] = true));
+      data.hangarVersion = 1;
+      convert();
+      persist();
+    },
+    owns: (n) => !!data.owned[id(n)],
+    balance: () => data.cash + " 战功　" + data.bag.materials + " 材料",
+    plan(n) {
+      if (names[id(n)]) return grant({ planeBlueprints: { [id(n)]: 1 } });
+      if (data.owned[id(n)]) return grant({ credits: 100, materials: 4 });
+      data.vintagePlans[n] = true;
+      persist();
+      return n + " 蓝图 × 1";
+    },
+    unlockInfo(n) {
+      const k = id(n);
+      if (names[k])
+        return [
+          rules.formatPlaneRequirement(k) +
+            " · 持有 " +
+            data.bag.planeBlueprints[k] +
+            " 张",
+          rules.canAffordPlane(k, data.cash, data.bag),
+        ];
+      return [
+        n +
+          " 蓝图 · 180 战功 · 3 材料 · 持有 " +
+          (data.vintagePlans[n] ? 1 : 0) +
+          " 张",
+        !!data.vintagePlans[n] && data.cash >= 180 && data.bag.materials >= 3,
+      ];
+    },
+    build(n) {
+      if (names[id(n)]) return transaction("build", id(n));
+      if (!this.unlockInfo(n)[1] || this.owns(n)) return;
+      data.cash -= 180;
+      data.bag.materials -= 3;
+      delete data.vintagePlans[n];
+      data.owned[id(n)] = true;
+      persist();
+      return "已解锁 " + n;
+    },
+    inspect(n, k) {
+      const meta = rules.upgradeCatalog.find((a) => a.key === k),
+        rank = levels(n)[k];
+      const applicable =
+        !(k === "missiles" && (n === "F-117" || !names[id(n)])) &&
+        !(k === "radar" && !names[id(n)]);
+      return [
+        applicable
+          ? rules.formatUpgradeRequirement(meta, rank)
+          : "此机型不适用",
+        this.owns(n) &&
+          applicable &&
+          rank < meta.max &&
+          rules.canAffordUpgrade(meta, rank, data.cash, data.bag),
+      ];
+    },
+    improve(n, k) {
+      if (this.inspect(n, k)[1]) {
+        plane = n;
+        return transaction("upgrade", k);
+      }
+    },
+
     levels,
     open(n, t) {
       plane = n;

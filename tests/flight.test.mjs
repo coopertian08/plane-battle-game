@@ -53,7 +53,7 @@ import {
   hangars,
 } from "../app/flight/campaign.js";
 
-test("campaign advances once per first clear and survives reload", () => {
+test("campaign clears grant blueprint eligibility without unlocking aircraft", () => {
   let p = loadProgress(null);
   assert.deepEqual(
     inventory(0, p)
@@ -75,10 +75,10 @@ test("campaign advances once per first clear and survives reload", () => {
     p = loadProgress(JSON.stringify(finish(p, 0, i, mission.goal)));
     assert.equal(p[0], i + 1);
     assert.deepEqual(finish(p, 0, i, mission.goal), p);
-    assert.equal(inventory(0, p).filter((x) => x.open).length, 4 + i);
+    assert.equal(inventory(0, p).filter((x) => x.open).length, 3);
     assert.equal(
       inventory(1, p).find((x) => x.name === mission.reward).open,
-      true,
+      false,
     );
   }
   p = finish(p, 1, 0, 42);
@@ -86,7 +86,7 @@ test("campaign advances once per first clear and survives reload", () => {
   for (const mode of [2, 3]) {
     for (const [i, mission] of missions(mode).entries())
       p = finish(p, mode, i, mission.goal);
-    assert.equal(inventory(mode, p).filter((x) => x.open).length, 5);
+    assert.equal(inventory(mode, p).filter((x) => x.open).length, 1);
   }
   assert.deepEqual(p, [27, 42, 6, 6]);
   assert.deepEqual(
@@ -116,4 +116,19 @@ test("external stores launch from independent positions and have a finned body",
   const m = new Box3().setFromObject(missileModel());
   assert.ok(m.max.z - m.min.z > 3);
   assert.ok(m.max.x - m.min.x > 0.45);
+});
+
+test("each vintage engine shares its axis with a propeller and has a continuous shaft", () => {
+  for (const [name, meta] of Object.entries(fleet)) {
+    if (!meta[7].includes("prop")) continue;
+    const g = aircraft(name);
+    const rotors = g.children.filter((m) => m.isGroup);
+    assert.equal(rotors.length, meta[5], name);
+    for (const [i, axis] of g.userData.engines.entries()) {
+      const hub = rotors[i].position;
+      assert.equal(axis.x, hub.x, name);
+      assert.equal(axis.y, hub.y, name);
+      assert.ok(axis.z > hub.z && axis.z - hub.z < 0.6, name);
+    }
+  }
 });

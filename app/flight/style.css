@@ -418,3 +418,63 @@
     display: none;
   }
 }
+#flight #collection {
+  background: #071723e6;
+  border: 1px solid #97b3c74a;
+  padding: 18px;
+  border-radius: 10px;
+}
+#flight #total,
+#flight #status {
+  color: #ffcc7d;
+  font-size: 13px;
+  margin-bottom: 10px;
+}
+#flight #parts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  margin: 12px 0;
+}
+#flight #parts button {
+  font-size: 13px;
+  padding: 10px 5px;
+}
+#flight #parts small {
+  color: #afcdd6;
+}
+#flight #parts button[aria-pressed="true"] {
+  border-color: #ff956b;
+  background: #66382e;
+}
+#flight #details,
+#flight #specs {
+  font-size: 13px;
+  color: #c9dfeb;
+  line-height: 1.7;
+  margin: 8px 0;
+}
+#flight #purchase:disabled {
+  background: #637382;
+  color: #e7eff4;
+}
+#flight #tools button:first-child {
+  color: #ffcd79;
+  border-color: #d2a868;
+}
+@media (max-width: 740px) and (orientation: portrait) {
+  #flight .brief:has(#collection:not([hidden])) {
+    margin-top: 39vh;
+    align-items: start;
+    background: #071723bb;
+  }
+  #flight #collection {
+    margin: 0;
+  }
+  #flight #inspect {
+    display: block;
+    bottom: auto;
+    top: 2%;
+    font-size: 11px;
+  }
+}

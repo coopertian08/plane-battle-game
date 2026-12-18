@@ -1,3 +1,4 @@
+import { createBay } from "./bay.js";
 import { depot } from "./depot.js";
 import {
   modes,
@@ -29,15 +30,23 @@ function release(group) {
 export function launch(root, rules) {
   root.innerHTML = `<div id="flight"><canvas id="gl"></canvas><canvas id="hud"></canvas>
 <dialog id="depot"><header><strong id="depotTitle"></strong><button id="closeDepot">返回</button></header><nav id="tabs"><button>商店</button><button>升级</button><button>蓝图</button><button>仓库</button></nav><div id="receipt" aria-live="polite"></div><div id="stock"></div></dialog>
-<div class="top" hidden><button data-code="KeyF">追敌 F</button><button id="view">切换视角 V</button><button id="pause">暂停 P</button></div>
+<div class="top" hidden><button data-code="KeyC">诱饵 C</button><button data-code="KeyF">方位 F</button><button id="view">切换视角 V</button><button id="pause">暂停 P</button></div>
 <div class="touch" hidden><div class="pad"><i></i></div><div class="weapons">
 <button data-code="ShiftLeft">加速</button><button data-code="ControlLeft">减速</button>
 <button data-code="KeyM">导弹</button><button data-code="Space">机炮</button></div></div>
-<div class="brief"><section>
+<div class="brief"><section id="collection" hidden>
+<div class="serial">HANGAR　 /　01</div>
+<h1>战机机库</h1><div id="total"></div>
+<select id="catalog" aria-label="查看机型"></select>
+<div id="specs"></div><div id="parts"></div><div id="details"></div>
+<button id="purchase" class="primary"></button>
+<div id="status" aria-live="polite"></div>
+<button id="equip">选用战机</button> <button id="return">返回任务</button>
+</section><section id="mainPanel">
 <div class="serial">FLIGHT OPS　 /　04</div>
 <h1>空域截击</h1>
 <div class="guide" id="objective"></div>
-<div id="options"><div id="funds"></div><nav id="tools"><button>商店</button><button>升级</button><button>蓝图</button><button>仓库</button></nav>
+<div id="options"><div id="funds"></div><nav id="tools"><button>机库</button><button>商店</button><button>升级</button><button>蓝图</button><button>仓库</button></nav>
 <div id="modes"></div>
 <label for="stage" id="stageTitle">作战关卡</label><select id="stage"></select>
 <label for="plane" id="fleetTitle">出击战机</label><select id="plane"></select>
@@ -45,7 +54,7 @@ export function launch(root, rules) {
 <div id="mission"></div></div>
 <div id="reward"></div>
 <button class="primary" id="start">进入座舱　 →</button>
-<div class="guide">左键 / 空格　机炮　　右键拖动　操纵　　M　导弹<br>按住 F　追敌　R　换目标　　V　视角　　P　暂停
+<div class="guide">左键 / 空格　机炮　　右键拖动　操纵　　M　导弹<br>按住 F　方位　R　换目标　　V　视角　　P　暂停
 <div id="help">W / S　俯仰　　A / D　转弯　　Q / E　偏航<br>Shift / Ctrl　增减油门　　T　补油　C　诱饵</div></div>
 <div style="margin-top:12px;display:flex;gap:8px"><button id="back" hidden>返回机库</button><button id="classic">经典 2D 版</button></div>
 </section></div><button id="inspect">拖动查看机身　 /　重置视角</button></div>`;
@@ -249,7 +258,6 @@ export function launch(root, rules) {
     stage = 0,
     mission,
     wave,
-    waveStart,
     won = false,
     preferred = null,
     mouseFire = false,
@@ -266,14 +274,136 @@ export function launch(root, rules) {
     kick = 0,
     earned = "";
   const store = depot($, rules, hangars[0], () => configure(campaign, stage));
+  store.migrate(hangars, progress);
+  const bay = createBay(release);
+  let preview = null,
+    detail = null;
+  const catalog = hangars.flat().filter(Boolean);
+  function centerPart(k = null) {
+    detail = k;
+    orbit = 0;
+    elevation = 0.45;
+    zoom = 1;
+  }
+  function refreshBay(message = "") {
+    const n = preview,
+      owned = store.owns(n),
+      rank = store.levels(n);
+    $("#catalog").innerHTML = catalog
+      .map(
+        (a) =>
+          '<option value="' +
+          a +
+          '">' +
+          (store.owns(a) ? "已拥有" : "未解锁") +
+          "　" +
+          a +
+          "</option>",
+      )
+      .join("");
+    $("#catalog").value = n;
+    $("#total").textContent =
+      "拥有 " +
+      catalog.filter(store.owns).length +
+      " / 40　 ·　" +
+      store.balance();
+    const [l, b] = fleet[n];
+    $("#specs").textContent = "机长 " + l + " m　翼展 " + b + " m";
+    $("#parts").innerHTML = rules.upgradeCatalog
+      .map(
+        (a) =>
+          '<button data-part="' +
+          a.key +
+          '" aria-pressed="' +
+          (a.key === detail) +
+          '">' +
+          a.label +
+          " <small>" +
+          rank[a.key] +
+          "/" +
+          a.max +
+          "</small></button>",
+      )
+      .join("");
+    const spec = rules.upgradeCatalog.find((a) => a.key === detail);
+    const [cost, ok] =
+      owned && detail ? store.inspect(n, detail) : store.unlockInfo(n);
+    const story = hangars[2].includes(n) ? 2 : hangars[3].includes(n) ? 3 : 0;
+    const source = missions(story).findIndex((a) => a.reward === n);
+    $("#details").textContent =
+      (spec ? spec.description + " " : "") +
+      (!owned
+        ? modes[story] + "第 " + (source + 1) + " 关首通获得蓝图。 " + cost
+        : detail
+          ? cost
+          : "选择升级项目，查看对应机身位置。");
+    $("#purchase").hidden = owned && !detail;
+    $("#purchase").textContent = owned
+      ? "升级" + (spec?.label || "")
+      : "使用蓝图解锁";
+    $("#purchase").disabled = !ok;
+    $("#equip").disabled = !owned || progress[0] < gates[story];
+    $("#equip").textContent =
+      progress[0] < gates[story] ? "剧情尚未开放" : "选用战机";
+    $("#status").textContent = message;
+  }
+  function openBay(n, k) {
+    preview = n;
+    centerPart(k);
+    $("#collection").hidden = false;
+    $("#mainPanel").hidden = true;
+    refreshBay();
+    backdrop.scrollTop = 0;
+  }
+  $("#catalog").onchange = (e) => openBay(e.target.value);
+  $("#parts").onclick = (e) => {
+    const b = e.target.closest("button");
+    if (b) {
+      centerPart(b.dataset.part);
+      refreshBay();
+    }
+  };
+  $("#purchase").onclick = () => {
+    const result = store.owns(preview)
+      ? store.improve(preview, detail)
+      : store.build(preview);
+    refreshBay(result);
+  };
+  function closeBay(equip) {
+    const n = preview;
+    const m = equip
+      ? hangars[2].includes(n)
+        ? 2
+        : hangars[3].includes(n)
+          ? 3
+          : campaign === 1
+            ? 1
+            : 0
+      : campaign;
+    if (equip) chosen[m] = n;
+    preview = null;
+    centerPart();
+    $("#collection").hidden = true;
+    $("#mainPanel").hidden = false;
+    configure(m, m === campaign ? stage : undefined);
+    backdrop.scrollTop = 0;
+  }
+  $("#return").onclick = () => closeBay(false);
+  $("#equip").onclick = () => closeBay(true);
   $("#tools").onclick = (e) => {
-    if (e.target.matches("button")) store.open(plane, e.target.textContent);
+    const t = e.target.textContent;
+    if (!e.target.matches("button")) return;
+    if (t === "机库" || t === "升级")
+      openBay(plane, t === "升级" ? "engine" : null);
+    else store.open(plane, t);
   };
   let orbit = 0,
     elevation = 0.45,
     zoom = 1,
     orbitStart = null;
   $("#inspect").onclick = () => {
+    centerPart();
+    if (preview) refreshBay();
     orbit = 0;
     elevation = 0.45;
     zoom = 1;
@@ -348,7 +478,7 @@ export function launch(root, rules) {
       .join("");
     $("#stage").selectedIndex = stage;
     if (m !== 1) $("#map").selectedIndex = mission.map;
-    const roster = inventory(m, progress);
+    const roster = inventory(m);
     store.sync(roster);
     $("#fleetTitle").textContent =
       "出击战机　" +
@@ -364,7 +494,7 @@ export function launch(root, rules) {
           (a.open ? "" : "disabled") +
           ">" +
           a.name +
-          (a.open ? "" : "　·　通关第 " + a.requires + " 关解锁") +
+          (a.open ? "" : "　·　机库解锁") +
           "</option>",
       )
       .join("");
@@ -374,7 +504,7 @@ export function launch(root, rules) {
         ? "连续迎战来袭编队，每波结束补充弹药。"
         : maps[mission.map] +
           "　/　" +
-          ["尾追截击", "双翼夹击", "高空编队"][mission.type] +
+          ["迎面截击", "双翼夹击", "高空编队"][mission.type] +
           "　/　" +
           mission.waves +
           " 波 · 共 " +
@@ -387,7 +517,7 @@ export function launch(root, rules) {
         : stage < progress[m]
           ? "本关已完成，可重复挑战"
           : mission.reward
-            ? "首通解锁　" + mission.reward
+            ? "首通奖励　" + mission.reward + " 蓝图"
             : "完成最终章";
     if (land && land.index === $("#map").selectedIndex) select();
     else map();
@@ -403,7 +533,7 @@ export function launch(root, rules) {
     const old = progress[campaign];
     record();
     const unlock = progress[campaign] > old && mission.reward;
-    store.sync(inventory(campaign, progress));
+    const plan = unlock ? store.plan(unlock) : "";
     state("over", "任务完成");
     const notice =
       campaign === 0 && stage === 4
@@ -412,11 +542,11 @@ export function launch(root, rules) {
           ? " · 美日剧情开放"
           : "";
     $("#reward").textContent =
-      (unlock ? "已解锁　" + unlock + notice : "关卡完成") +
+      (unlock ? "获得　" + plan + notice : "关卡完成") +
       (saved ? "" : "　存档不可用") +
       "　" +
       earned;
-    if (unlock) chosen[campaign] = unlock;
+
     $("#start").textContent =
       stage + 1 < missions(campaign).length ? "下一关　 →" : "返回机库";
   }
@@ -486,7 +616,6 @@ export function launch(root, rules) {
   function spawn() {
     model.userData.load(missiles);
     wave++;
-    waveStart = elapsed;
     preferred = null;
     lock = null;
     track = 0;
@@ -496,14 +625,15 @@ export function launch(root, rules) {
         ? hangars[campaign === 2 ? 3 : 2][(stage + i + wave) % 5]
         : names[(names.indexOf(plane) + 12 + i * 3 + stage + wave - 1) % 30];
       const obj = aircraft(name);
+      obj.userData.load(vintage || name === "F-117" ? 0 : 2);
       scene.add(obj);
       obj.position
         .copy(p.pos)
         .add(
           V(
-            [0, -245, 320][i] * (wave % 2 ? 1 : -1),
-            [0, 75, -60][i] + (mission.type === 2 ? 85 : 0),
-            -[390, 700, 940][i] * (vintage ? 0.58 : 1),
+            [90, -360, 430][i] * (wave % 2 ? 1 : -1),
+            [35, 95, -82][i] + (mission.type === 2 ? 85 : 0),
+            -[2210, 2440, 2700][i] * (vintage ? 0.58 : 1),
           ).applyQuaternion(p.q),
         );
       obj.position.y = max(
@@ -515,9 +645,18 @@ export function launch(root, rules) {
         hp: stage >= 18 ? 4 : 3,
         name,
         visible: true,
-        vel: forward(p.q).multiplyScalar(p.speed * 0.83),
+        vel: p.pos
+          .clone()
+          .sub(obj.position)
+          .normalize()
+          .multiplyScalar(p.speed * 0.76),
         id: i,
-        next: elapsed + 5 + i * 1.2,
+        next: elapsed + 0.46 + i * 0.23,
+        salvo: 0,
+        missiles: vintage || name === "F-117" ? 0 : 2,
+        launch: elapsed + 0.95 + i * 1.25,
+        commit: 0,
+        breakUntil: 0,
       });
     }
   }
@@ -593,6 +732,11 @@ export function launch(root, rules) {
     btn.onpointerdown = (e) => {
       e.preventDefault();
       btn.setPointerCapture(e.pointerId);
+      if (btn.dataset.code === "KeyC" && decoys && flare <= 0) {
+        decoys--;
+        flare = 3;
+        bang(0.08);
+      }
       keys.add(btn.dataset.code);
     };
     btn.onlostpointercapture = () => keys.delete(btn.dataset.code);
@@ -698,7 +842,7 @@ export function launch(root, rules) {
       trail: [],
     });
   }
-  // Use the same moving aim point for the sight and assisted pursuit.
+  // Display a lead cue without steering or altering cannon shots.
   function aimPoint(e, origin = p.pos) {
     const point = e.obj.position.clone();
     for (let i = 0; i < 3; i++) {
@@ -772,30 +916,7 @@ export function launch(root, rules) {
       (0.65 + (p.hp / maxHp) * 0.35);
     let bank = clamp(key("KeyA") - key("KeyD") - aimX, -1, 1);
     let pull = clamp(key("KeyS") - key("KeyW") + aimY, -1, 1);
-    const pursuit = key("KeyF") && (preferred || lock || nearest());
-    let yaw = bank * 0.83 + (key("KeyQ") - key("KeyE")) * 0.52;
-    if (pursuit) {
-      const offset = aimPoint(pursuit).sub(p.pos);
-      const distance = offset.length();
-
-      if (distance > 350 && !pursuit.visible) offset.y += 200;
-      offset.applyQuaternion(p.q.clone().invert());
-      const angle = Math.atan2(-offset.x, -offset.z);
-      bank = clamp(angle * 1.25, -1, 1);
-      yaw = clamp(angle * 4, -1.37, 1.37);
-      pull = clamp(
-        Math.atan2(offset.y, Math.hypot(offset.x, offset.z)) * 5,
-        -1,
-        1,
-      );
-      if (distance < 220)
-        p.speed = damp(
-          p.speed,
-          max(stall * 1.4, pursuit.vel.length() * 0.85),
-          1.2,
-          dt,
-        );
-    }
+    const yaw = bank * 0.74 + (key("KeyQ") - key("KeyE")) * 0.44;
     // Assisted coordinated turn around the horizon, with independent bank.
     const phi = Math.atan2(V(1, 0, 0).applyQuaternion(p.q).y, up(p.q).y);
     p.roll = damp(
@@ -804,21 +925,15 @@ export function launch(root, rules) {
       8,
       dt,
     );
-    p.pitch = damp(p.pitch, pull * authority, pursuit ? 11 : 7, dt);
-    p.yaw = damp(p.yaw, yaw * authority, pursuit ? 11 : 7, dt);
-    if (!pursuit)
-      p.q.premultiply(
-        new T.Quaternion().setFromAxisAngle(V(0, 1, 0), p.yaw * dt),
-      );
-    const pitch = p.pitch * (pursuit ? 1.24 : 0.82);
-    const turn = pursuit ? p.yaw : 0;
+    p.pitch = damp(p.pitch, pull * authority, 6, dt);
+    p.yaw = damp(p.yaw, yaw * authority, 6, dt);
+    p.q.premultiply(
+      new T.Quaternion().setFromAxisAngle(V(0, 1, 0), p.yaw * dt),
+    );
+    const pitch = p.pitch * 0.73;
     p.q.multiply(
       new T.Quaternion().setFromEuler(
-        new T.Euler(
-          (pursuit ? pitch : pitch * cos(phi)) * dt,
-          (turn - pitch * sin(phi) * (pursuit ? 0 : 1)) * dt,
-          p.roll * dt,
-        ),
+        new T.Euler(pitch * cos(phi) * dt, -pitch * sin(phi) * dt, p.roll * dt),
       ),
     );
     const f = forward(p.q),
@@ -883,49 +998,112 @@ export function launch(root, rules) {
         best = alignment;
         selected = e;
       }
-      const t = elapsed + e.id * 8;
-      const patrol = V(
-        0.74 * sin(t * 0.132),
-        0.14 * sin(t * 0.31),
-        -cos(t * 0.132),
+      const t = elapsed + e.id * 8,
+        side = e.id % 2 ? 1 : -1;
+      const heading = e.vel.clone().normalize();
+      const speed = clamp(
+        p.speed * 0.84,
+        fleet[e.name][9] * 1.38,
+        fleet[e.name][8] * 0.87,
       );
-      if (elapsed - waveStart < 3 && e.id === 0) patrol.copy(e.vel).normalize();
-      if (mission.type === 1 && elapsed - waveStart < 5 && e.id > 0) {
-        const side = e.id === 1 ? 1 : -1;
+      const aspect = heading.dot(d);
+      const attack = d
+        .clone()
+        .multiplyScalar(dist)
+        .addScaledVector(dir, (p.speed * dist) / (speed + 840))
+        .normalize();
+      if (dist < 285 && e.breakUntil < elapsed) e.breakUntil = elapsed + 1.3;
+      const patrol = attack.clone();
+      if (elapsed < e.breakUntil)
         patrol
-          .set(side * (wave % 2 ? 1 : -1) * 0.42, -0.05, -1)
-          .applyQuaternion(p.q);
-      }
-      if (mission.type === 2 && elapsed - waveStart < 5) patrol.y = 0.16;
-
-      if (dist > 1350 || (elapsed - waveStart > 8 && sin(t * 0.22) > 0.25))
-        patrol.copy(d);
-      const terrain = land.height(pos.x + e.vel.x * 3, pos.z + e.vel.z * 3);
-      if (pos.y < terrain + 240 || pos.y < 180) patrol.y = 0.85;
-      const prev = e.vel.clone().normalize();
-      e.vel.lerp(
-        patrol.normalize().multiplyScalar(p.speed * 0.83),
-        1 - Math.exp(-dt * 0.58),
+          .copy(heading)
+          .addScaledVector(V(-heading.z, 0, heading.x), side * 0.76)
+          .addScaledVector(V(0, 1, 0), 0.21);
+      else if (aspect < 0.35 && dist < 1500) {
+        patrol.addScaledVector(V(-heading.z, 0, heading.x), side * 0.55);
+        patrol.y += 0.24 * sin(t);
+      } else if (e.id && dist > 1300 && aspect < 0.95) patrol.x += side * 0.32;
+      const terrain = land.height(
+        pos.x + heading.x * speed * 2,
+        pos.z + heading.z * speed * 2,
       );
+      if (pos.y < terrain + 230 || pos.y < 180) patrol.y = max(0.85, patrol.y);
+      patrol.normalize();
+      const turn = new T.Quaternion().setFromUnitVectors(heading, patrol);
+      const angle = heading.angleTo(patrol);
+      const factor = min(
+        1,
+        (dt * (vintage ? 0.64 : 0.77 + min(stage, 20) * 0.008)) /
+          max(0.00001, angle),
+      );
+      const course = heading
+        .clone()
+        .applyQuaternion(new T.Quaternion().slerp(turn, factor));
+      e.vel.copy(course).multiplyScalar(speed);
       pos.addScaledVector(e.vel, dt);
       pos.y = max(pos.y, land.height(pos.x, pos.z) + 45);
       e.obj.lookAt(pos.clone().sub(e.vel));
-      e.obj.rotateZ(clamp(prev.cross(patrol).y * 1.8, -1, 1));
+      e.bank = damp(
+        e.bank || 0,
+        clamp(heading.cross(patrol).y * 2, -1, 1),
+        4,
+        dt,
+      );
+      e.obj.rotateZ(e.bank);
       e.obj.userData.animate(elapsed, e.vel.length());
       if (dist < 13) return state("over", "空中相撞");
+      // Burst fire and a separate, interruptible missile lock.
+      const facing = course.dot(d);
       if (
-        !flare &&
         e.visible &&
-        elapsed > e.next &&
-        dist < 1450 &&
-        e.vel.clone().normalize().dot(d) > 0.91
+        elapsed >= e.next &&
+        dist < 1500 &&
+        dist > 55 &&
+        facing > 0.89
       ) {
-        const lead = to
-          .multiplyScalar(dist)
-          .addScaledVector(dir, (p.speed * dist) / 840)
-          .addScaledVector(V().randomDirection(), 11);
-        shot(pos, lead.normalize().multiplyScalar(840), null, true);
-        e.next = elapsed + 0.32;
+        const aim = d.clone().multiplyScalar(dist);
+        for (let j = 0; j < 3; j++) {
+          const t = aim.length() / 940;
+          aim
+            .copy(d)
+            .multiplyScalar(dist)
+            .addScaledVector(dir, p.speed * t);
+        }
+        aim.y += 4.905 * (aim.length() / 940) ** 2;
+        aim.addScaledVector(V().randomDirection(), 5 + dist * 0.007);
+        shot(pos, aim.normalize().multiplyScalar(940), null, true);
+        e.salvo = (e.salvo + 1) % 5;
+        e.next = elapsed + (e.salvo ? 0.115 : 1.12);
+      }
+      const tracking =
+        e.visible &&
+        e.missiles > 0 &&
+        dist > 520 &&
+        dist < 2850 &&
+        facing > 0.936 &&
+        !flare;
+      e.commit = tracking ? e.commit + dt : 0;
+      if (
+        e.commit > 0.82 &&
+        elapsed > e.launch &&
+        !rounds.some((b) => b.hostile && b.target && !b.lost)
+      ) {
+        shot(
+          pos
+            .clone()
+            .add(
+              e.obj.userData
+                .hardpoint(e.missiles)
+                .applyQuaternion(e.obj.quaternion),
+            ),
+          course.clone().multiplyScalar(480),
+          p,
+          true,
+        );
+        e.obj.userData.load(--e.missiles);
+        e.commit = 0;
+        e.launch = elapsed + 8;
+        bang(0.14);
       }
     }
     if (preferred && !preferred.visible) preferred = null;
@@ -938,11 +1116,7 @@ export function launch(root, rules) {
         p.q,
       );
       const origin = p.pos.clone().add(muzzle);
-      const assisted =
-        pursuit && pursuit.visible
-          ? aimPoint(pursuit, origin).sub(origin).normalize()
-          : null;
-      const velocity = (assisted && assisted.dot(dir) > 0.991 ? assisted : dir)
+      const velocity = dir
         .clone()
         .multiplyScalar(p.speed + 860)
         .addScaledVector(muzzle, -2.4)
@@ -976,7 +1150,20 @@ export function launch(root, rules) {
         b.trail.unshift(b.obj.position.clone());
         if (b.trail.length > (b.target ? 28 : 8)) b.trail.pop();
       }
-      if (b.target && b.target.hp > 0) {
+      if (b.hostile && b.target) {
+        if (flare && !b.lost) {
+          b.lost = true;
+          b.vel.addScaledVector(up(p.q), -210);
+        }
+        if (!b.lost) {
+          const desired = p.pos.clone().sub(b.obj.position);
+          desired.addScaledVector(dir, (p.speed * desired.length()) / 990);
+          b.vel.lerp(
+            desired.normalize().multiplyScalar(635),
+            1 - Math.exp(-dt * 2.25),
+          );
+        }
+      } else if (b.target && b.target.hp > 0) {
         const goal = b.target.obj.position.clone().sub(b.obj.position);
         goal.addScaledVector(b.target.vel, goal.length() / 1050);
         b.vel.lerp(
@@ -994,8 +1181,8 @@ export function launch(root, rules) {
       const segment = new T.Line3(prev, b.obj.position);
       const close = (pos, r) =>
         segment.closestPointToPoint(pos, true, V()).distanceTo(pos) < r;
-      if (b.hostile && !flare && close(p.pos, 8)) {
-        p.hp -= 17;
+      if (b.hostile && !b.lost && close(p.pos, b.target ? 19 : 8)) {
+        p.hp -= b.target ? 39 : 8;
         flash = 0.26;
         b.ttl = 0;
         bang(0.12);
@@ -1343,7 +1530,7 @@ export function launch(root, rules) {
         alt +
         " m" +
         (local.z > 0
-          ? "　后方 · 按住 F 回转"
+          ? "　后方 · A / D 回转"
           : !target.visible
             ? "　失联 · F 搜索"
             : "");
@@ -1379,9 +1566,42 @@ export function launch(root, rules) {
       if (heat > 0.6)
         text("引擎温度 " + Math.round(heat * 100) + "%", 16, 160, "#ffb751");
     }
+    const inbound = rounds.find((b) => b.hostile && b.target && !b.lost);
+    const warningLock = enemies.some(
+      (e) => e.commit > 0.18 && elapsed > e.launch - 1,
+    );
+    if (inbound || warningLock) {
+      c.textAlign = "center";
+      text(
+        inbound
+          ? "导弹来袭　" +
+              Math.round(inbound.obj.position.distanceTo(p.pos)) +
+              " m　·　C 释放诱饵"
+          : "敌机正在锁定",
+        cx,
+        h * 0.31,
+        "#ff5442",
+      );
+    }
     if ((key("KeyF") && target) || flare) {
       c.textAlign = "center";
-      text(flare ? "诱饵干扰中" : "追敌辅助开启", cx, h * 0.26, "#ffdf82");
+      if (flare) text("诱饵干扰中", cx, h * 0.26, "#ffdf82");
+      else {
+        const rel = target.obj.position
+          .clone()
+          .sub(p.pos)
+          .applyQuaternion(p.q.clone().invert());
+        const az = Math.round((Math.atan2(rel.x, -rel.z) * 180) / PI);
+        text(
+          (az < 0 ? "◀ 左转 " : "右转 ▶ ") +
+            abs(az) +
+            "°　" +
+            (rel.y > 0 ? "拉起" : "下压"),
+          cx,
+          h * 0.26,
+          "#ffdf82",
+        );
+      }
     }
     if (flash) {
       c.fillStyle = "rgba(255,40,0," + flash + ")";
@@ -1400,30 +1620,26 @@ export function launch(root, rules) {
         dt -= s;
       }
     ctx.clearRect(0, 0, w, h);
-    const l = fleet[plane][0],
-      span = fleet[plane][1];
     if (mode === "menu") {
-      const portrait = w / h < 0.8,
-        size = max(l, span);
-      model.visible = true;
-      model.position.set(0, 1020, 2120);
-      model.rotation.set(0, 0, 0);
-      model.userData.animate(clock, 195);
-      const angle = 1.03 + orbit + 0.095 * sin(clock * 0.27);
-      const radius =
-        (size * (portrait ? 3.2 : Math.max(1.55, (3.38 * h) / w))) / zoom;
-      camera.position
-        .copy(model.position)
-        .addScaledVector(
-          V(
-            sin(angle) * cos(elevation),
-            sin(elevation),
-            -cos(angle) * cos(elevation),
-          ),
-          radius,
-        );
-      camera.lookAt(model.position);
-    } else {
+      const n = preview || plane;
+      bay.draw(
+        renderer,
+        w,
+        h,
+        n,
+        detail,
+        store.levels(n).missiles,
+        orbit,
+        elevation,
+        zoom,
+        dt,
+        clock,
+      );
+      anim = requestAnimationFrame(frame);
+      return;
+    }
+    const [l, span] = fleet[plane];
+    {
       model.position.copy(p.pos);
       model.quaternion.copy(p.q);
       model.visible = !first;
@@ -1452,6 +1668,7 @@ export function launch(root, rules) {
     cancelAnimationFrame(anim);
     abort.abort();
     release(scene);
+    bay.dispose();
     renderer.dispose();
     audio?.close();
     root.replaceChildren();

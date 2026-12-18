@@ -65,14 +65,13 @@ export function loadProgress(raw) {
     ),
   );
 }
-export function inventory(m, progress) {
+export function inventory(m) {
   const group = m === 1 ? 0 : m,
     list = hangars[group],
     base = group === 0 ? 3 : 1;
   return list.map((name, i) => ({
     name,
-    requires: Math.max(0, i - base + 1),
-    open: i < base + progress[group],
+    open: i < base,
   }));
 }
 export function missions(m) {

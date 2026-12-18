@@ -1,3 +1,4 @@
+import { warbird } from "./warbirds.js";
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 // length, span, wing root leading edge, tip sweep, tip chord, engines,
@@ -155,7 +156,7 @@ export function tube(g, c, points, r) {
   );
 }
 // Cross sections along the longitudinal axis. Each station specifies centre height and elliptical radii.
-function loft(g, c, rings, n = 20) {
+export function loft(g, c, rings, n = 20) {
   const vertices = [],
     indices = [];
   rings.forEach(([z, y, w, h], i) => {
@@ -173,7 +174,7 @@ function loft(g, c, rings, n = 20) {
   geo.computeVertexNormals();
   return part(g, geo, c);
 }
-function panel(g, c, points, h) {
+export function panel(g, c, points, h) {
   const shape = new T.Shape(points.map(([x, z]) => new T.Vector2(x, -z)));
   const geo = new T.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false });
   geo.rotateX(-Math.PI / 2);
@@ -199,7 +200,7 @@ export function batch(g) {
 }
 
 // Cambered, tapered airfoil stations. Coordinates are in airframe space.
-function airfoil(g, color, sections) {
+export function airfoil(g, color, sections) {
   const pts = [],
     idx = [],
     N = 40;
@@ -274,6 +275,8 @@ export function missileModel() {
   return m;
 }
 export function aircraft(name) {
+  if (fleet[name][7].includes("prop"))
+    return warbird(name, ...fleet[name].slice(0, 2));
   const [l, b, root, sweep, chord, count, fins, layout] = fleet[name],
     has = (k) => layout.includes(k),
     prop = has("prop"),
@@ -632,36 +635,13 @@ export function aircraft(name) {
       );
       lamp.material.emissive.copy(lamp.material.color);
     }
-    if (has("float")) ball(g, trim, s * 1.7, -1.66, 0, 0.38, 0.41, 3.65);
   }
   for (let i = 0; i < count; i++) {
     const x =
       (i - (count - 1) * 0.5) *
       (prop ? b * 0.205 : l * (has("flanker") ? 0.145 : 0.092));
     const r = prop ? h * 0.58 : l * (count === 1 ? 0.037 : 0.031);
-    if (prop) {
-      const z = count === 1 ? -l * 0.51 : -l * 0.28,
-        y = has("high") ? h * 1.5 : 0;
-      ball(g, trim, x, y, z + 0.85, r, r, 1.25);
-      const rotor = new T.Group();
-      rotor.position.set(x, y, z - 0.35);
-      g.add(rotor);
-      rotors.push(rotor);
-      for (let j = 0; j < 3; j++) {
-        const a = j * 2.094;
-        ball(
-          rotor,
-          black,
-          Math.sin(a) * 0.8,
-          Math.cos(a) * 0.8,
-          0,
-          0.1,
-          0.8,
-          0.045,
-        ).rotation.z = -a;
-      }
-      ball(g, metal, x, y, z - 0.38, 0.23, 0.23, 0.31);
-    } else {
+    {
       const y = -h * 0.29;
       loft(g, trim, [
         [-0.1 * l, y, r * 0.34, r * 0.41],
@@ -817,11 +797,8 @@ export function aircraft(name) {
   g.userData.load(4);
   g.userData.animate = (t, v) =>
     rotors.forEach((a) => {
-      if (prop) a.rotation.z = t * 37;
-      else
-        a.rotation.y =
-          -Math.sign(a.position.x) *
-          T.MathUtils.clamp((v - 170) / 500, 0, 0.65);
+      a.rotation.y =
+        -Math.sign(a.position.x) * T.MathUtils.clamp((v - 170) / 500, 0, 0.65);
     });
   return g;
 }
