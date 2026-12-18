@@ -2604,7 +2604,9 @@ function snapshot(state: GameState): HudState {
   ];
   const radarBlips: RadarBlip[] = radarContacts
     .filter(({ aircraft }) => distance(player, aircraft) <= radarRange)
-    .map(({ aircraft, side: contactSide, targetKind }) => {
+    .map((contact) => {
+      const { aircraft, side: contactSide } = contact;
+      const targetKind = contact.side === "ground" ? contact.targetKind : undefined;
       const rel = { x: aircraft.x - player.x, y: aircraft.y - player.y };
       const forward = rel.x * dir.x + rel.y * dir.y;
       const lateral = rel.x * perp.x + rel.y * perp.y;
@@ -4798,7 +4800,7 @@ function drawWreckAt(
   const drewSprite =
     (wreck.ww2Sprite ? drawWw2AircraftSprite(ctx, ww2Sprites, wreck.ww2Sprite, size) : false) ||
     drawAircraftSprite(ctx, sprites, getAircraftSpriteKey(wreck.kind, wreck.side, wreck.variant), size);
-  if (!drewSprite) drawJet(ctx, wreck.kind, wreck.side, 0);
+  if (!drewSprite) drawJet(ctx, wreck.kind, wreck.side);
   ctx.globalCompositeOperation = "multiply";
   ctx.fillStyle = "rgba(15,23,42,0.45)";
   ctx.beginPath();
@@ -5914,16 +5916,29 @@ export default function Home() {
         event.preventDefault();
         togglePause();
       }
-      if (key === "enter" && !event.repeat) startEndlessGame();
+      if (key === "enter" && !event.repeat && gameRef.current?.phase === "menu" && event.target === document.body) {
+        startEndlessGame();
+      }
     };
     const handleKeyUp = (event: KeyboardEvent) => keysRef.current.delete(event.key.toLowerCase());
+    const handleFocusLoss = () => {
+      if (gameRef.current?.phase === "running") togglePause();
+      else resetCombatInput();
+    };
+    const handleVisibilityChange = () => {
+      if (document.hidden) handleFocusLoss();
+    };
+    window.addEventListener("blur", handleFocusLoss);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
     window.addEventListener("keydown", handleKeyDown, { passive: false });
     window.addEventListener("keyup", handleKeyUp);
     return () => {
+      window.removeEventListener("blur", handleFocusLoss);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("keyup", handleKeyUp);
     };
-  }, [callTanker, firePlayerDecoy, firePlayerMissile, lockRadarTarget, startEndlessGame, togglePause]);
+  }, [callTanker, firePlayerDecoy, firePlayerMissile, lockRadarTarget, resetCombatInput, startEndlessGame, togglePause]);
 
   const handleJoystickMove = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
