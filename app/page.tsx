@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 const VIEW_WIDTH = 1280;
 const VIEW_HEIGHT = 800;
@@ -4748,7 +4748,6 @@ function drawAircraftAt(
   ww2Sprites: HTMLImageElement | null,
 ) {
   const p = screenPoint(state, aircraft.x, aircraft.y);
-  const bank = clamp(aircraft.bank ?? 0, -1, 1);
   const size = getAircraftDrawSize(aircraft);
   ctx.save();
   ctx.translate(p.x, p.y);
@@ -5294,7 +5293,36 @@ function drawGame(
   ctx.restore();
 }
 
+const subscribeMode = () => () => {};
+const browserMode = () => location.hash === "#classic" ? "classic" : "flight";
+const serverMode = () => "loading";
+
 export default function Home() {
+  const initial = useSyncExternalStore(subscribeMode, browserMode, serverMode);
+  const [override, setMode] = useState<string>();
+  const mode = override ?? initial;
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (mode !== "flight") return;
+    let active = true;
+    let dispose: (() => void) | undefined;
+    import("./flight/game.js").then(({ launch }) => {
+      if (active) dispose = launch(root.current);
+    }).catch((error) => {
+      console.error(error);
+      if (active) setMode("error");
+    });
+    return () => { active = false; dispose?.(); };
+  }, [mode]);
+  return <>
+    {mode === "loading" && <><div style={{display:"none"}}><Classic inactive /></div><div style={{color:"white",padding:30}}>正在加载飞行场景…</div></>}
+    {mode === "classic" && <><Classic /><button style={{position:"fixed",top:4,left:4,zIndex:9999,background:"#123",color:"white",padding:6}} onClick={() => { location.hash = ""; location.reload(); }}>3D 飞行</button></>}
+    {mode === "error" && <div style={{padding:32,color:"white"}}>3D 初始化失败，请开启 WebGL 2 和硬件加速。<button onClick={() => setMode("classic")}>进入经典版</button></div>}
+    <div ref={root} />
+  </>;
+}
+
+function Classic({ inactive = false }: { inactive?: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const gameRef = useRef<GameState | null>(null);
@@ -5426,6 +5454,7 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
+    if (inactive) return;
     const aircraftImage = new Image();
     aircraftImage.src = AIRCRAFT_SPRITES_URL;
     aircraftImage.onload = () => {
@@ -5483,7 +5512,7 @@ export default function Home() {
       storyTerrainImage.onload = null;
       airportImage.onload = null;
     };
-  }, []);
+  }, [inactive]);
 
   const startRun = useCallback(
     (mode: GameMode, stageNumber = campaignStage, storyFaction: StoryFaction | null = null) => {
@@ -5769,6 +5798,7 @@ export default function Home() {
   }, [dismissTutorial, syncHud]);
 
   useEffect(() => {
+    if (inactive) return;
     const versionReset = ensureSaveVersion();
     const storedTutorial = readTutorialProgress();
     tutorialProgressRef.current = storedTutorial;
@@ -5790,18 +5820,20 @@ export default function Home() {
       initialNotice = `重复蓝图已转换：${formatReward(duplicateSettlement.reward)}`;
     }
     const storedPlane = readSelectedPlane(storedUnlocked);
-    setPlaneUpgrades(storedUpgrades);
-    setUnlockedPlanes(storedUnlocked);
-    setInventory(storedInventory);
-    setDailyCheckin(storedDaily);
-    setCredits(storedCredits);
-    setCampaignStage(storedStage);
-    setStoryProgress(storedStoryProgress);
-    setSelectedPlane(storedPlane);
-    if (initialNotice) setRewardNotice(initialNotice);
     const initial = createGameState(readBestScore(), storedUpgrades[storedPlane] ?? defaultUpgrades, storedPlane);
     gameRef.current = initial;
-    setHud(snapshot(initial));
+    const initialFrame = requestAnimationFrame(() => {
+      setPlaneUpgrades(storedUpgrades);
+      setUnlockedPlanes(storedUnlocked);
+      setInventory(storedInventory);
+      setDailyCheckin(storedDaily);
+      setCredits(storedCredits);
+      setCampaignStage(storedStage);
+      setStoryProgress(storedStoryProgress);
+      setSelectedPlane(storedPlane);
+      if (initialNotice) setRewardNotice(initialNotice);
+      setHud(snapshot(initial));
+    });
 
     resizeCanvas();
     const observer = new ResizeObserver(resizeCanvas);
@@ -5884,10 +5916,11 @@ export default function Home() {
     };
     animationRef.current = requestAnimationFrame(tick);
     return () => {
+      cancelAnimationFrame(initialFrame);
       observer.disconnect();
       if (animationRef.current !== null) cancelAnimationFrame(animationRef.current);
     };
-  }, [maybeShowContextTutorial, readInput, resizeCanvas, showTutorial]);
+  }, [inactive, maybeShowContextTutorial, readInput, resizeCanvas, showTutorial]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {

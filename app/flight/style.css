@@ -1,0 +1,186 @@
+#flight {
+  position: fixed;
+  inset: 0;
+  background: #132536;
+  color: #f6fbff;
+  font:
+    15px Arial,
+    sans-serif;
+  user-select: none;
+  touch-action: none;
+  overflow: hidden;
+}
+#flight canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+#flight [hidden] {
+  display: none !important;
+}
+#flight button,
+#flight select {
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  border: 1px solid #ffffff42;
+  background: #11222cba;
+  border-radius: 4px;
+  padding: 10px 15px;
+}
+#flight button:hover {
+  background: #435964;
+}
+#flight .brief {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, #06141ef2, #071925ad 27%, transparent 62%),
+    linear-gradient(0deg, #05111c9e, transparent 24%);
+  display: flex;
+  align-items: center;
+  padding: 5vw;
+  overflow: auto;
+}
+#flight .brief section {
+  width: min(330px, 90vw);
+  margin: auto 0;
+}
+#flight h1 {
+  font-size: clamp(32px, 4.1vw, 76px);
+  font-weight: 900;
+  letter-spacing: 0.07em;
+  margin: 8px 0 15px;
+  white-space: nowrap;
+}
+#flight .serial {
+  font: bold 12px monospace;
+  letter-spacing: 0.21em;
+  color: #ffbc60;
+}
+#flight label {
+  display: block;
+  margin: 18px 0 6px;
+  font-size: 12px;
+  color: #c1d6df;
+  letter-spacing: 0.16em;
+}
+#flight select {
+  width: 100%;
+  font-size: 17px;
+  font-weight: bold;
+}
+#flight option {
+  background: #152632;
+}
+#flight .primary {
+  margin: 20px 0 12px;
+  width: 100%;
+  padding: 14px;
+  background: #ffb24e;
+  color: #14202a;
+  font-size: 18px;
+  font-weight: bold;
+  border: none;
+}
+#flight .primary:hover {
+  background: #ffca7b;
+}
+#flight .guide {
+  font-size: 13px;
+  line-height: 1.85;
+  color: #dce8ee;
+}
+#flight .top {
+  position: absolute;
+  right: 2%;
+  top: 3%;
+  display: flex;
+  gap: 6px;
+}
+#flight .touch {
+  position: absolute;
+  bottom: 4%;
+  left: 3%;
+  right: 3%;
+  display: flex;
+  justify-content: space-between;
+  align-items: end;
+  pointer-events: none;
+}
+#flight .touch > * {
+  pointer-events: auto;
+}
+#flight .pad {
+  width: 126px;
+  height: 126px;
+  display: grid;
+  place-items: center;
+  border: 2px solid #ffffff6b;
+  background: #142b3644;
+  border-radius: 50%;
+}
+#flight .pad i {
+  width: 46px;
+  height: 46px;
+  background: #ffffff70;
+  border-radius: 50%;
+}
+#flight .weapons {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 6px;
+}
+@media (pointer: fine) {
+  #flight .touch {
+    display: none;
+  }
+}
+@media (max-height: 560px) {
+  #flight .brief {
+    padding: 12px 4vw;
+  }
+  #flight .brief section {
+    width: 280px;
+  }
+  #flight h1 {
+    font-size: 26px;
+    margin: 4px 0;
+  }
+  #flight label {
+    margin: 4px 0;
+  }
+  #flight select,
+  #flight button {
+    padding: 5px 10px;
+  }
+  #flight .primary {
+    margin: 6px 0;
+    padding: 8px;
+  }
+  #flight .guide {
+    font-size: 11px;
+    line-height: 1.45;
+  }
+}
+@media (max-width: 580px) and (orientation: portrait) {
+  #flight .brief {
+    align-items: end;
+    background: linear-gradient(
+      0deg,
+      #071521 25%,
+      #071521c9 56%,
+      transparent 86%
+    );
+  }
+  #flight .brief section {
+    width: 100%;
+  }
+  #flight h1 {
+    font-size: 30px;
+  }
+  #flight label {
+    margin-top: 9px;
+  }
+}
