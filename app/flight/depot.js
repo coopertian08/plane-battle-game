@@ -1,5 +1,6 @@
 // Use the classic game's catalog and reward settlement, with an independent 3D save.
-const key = "plane-battle-3d-depot-v1";
+const previousKey = "plane-battle-3d-depot-v1";
+const key = previousKey + ".7";
 const id = (name) =>
   name.toLowerCase().replace("歼轰", "jh").replace("歼", "j").replace("-", "");
 export function depot($, rules, modern, onChange) {
@@ -10,14 +11,17 @@ export function depot($, rules, modern, onChange) {
     warning = "";
   try {
     data = JSON.parse(localStorage.getItem(key));
-    if (!data)
+    if (!data) {
+      // Keep the previous 3D save intact. Never re-import unlocked 2D aircraft.
+      const old = JSON.parse(localStorage.getItem(previousKey));
       data = {
-        cash: rules.initialCredits(),
-        bag: rules.readInventory(),
-        daily: rules.readDailyCheckin(),
-        owned: rules.readUnlockedPlanes(),
-        levels: rules.readPlaneUpgrades(),
+        cash: old?.cash ?? rules.initialCredits(),
+        bag: { ...(old?.bag ?? rules.readInventory()), planeBlueprints: {} },
+        daily: old?.daily ?? rules.readDailyCheckin(),
+        owned: {},
+        levels: old?.levels ?? {},
       };
+    }
   } catch {
     warning = "存储不可用，进度仅本次有效";
   }

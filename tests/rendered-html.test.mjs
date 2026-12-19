@@ -29,9 +29,9 @@ test("server-renders the plane battle game shell", async () => {
   assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/i);
 
   const html = await response.text();
-  assert.match(html, /<title>飞机大战 1\.5<\/title>/i);
+  assert.match(html, /<title>空中霸权 1\.7 3D版<\/title>/i);
   assert.match(html, /<canvas/i);
-  assert.match(html, /飞机大战/);
+  assert.match(html, /空中霸权/);
   assert.match(html, /关卡出击/);
   assert.match(html, /无尽模式/);
   assert.match(html, /美国剧情/);
@@ -182,7 +182,7 @@ test("keeps the finished game free of starter preview code", async () => {
   assert.match(page, /CAMPAIGN_STAGE_KEY/);
   assert.match(page, /STORY_PROGRESS_KEY/);
   assert.match(page, /UNLOCKED_PLANES_KEY/);
-  assert.match(page, /GAME_VERSION = "1\.5"/);
+  assert.match(page, /GAME_VERSION = "1\.7"/);
   assert.match(page, /STORY_UNLOCK_STAGE = 10/);
   assert.match(page, /SAVE_SCHEMA_VERSION = "1\.0"/);
   assert.match(page, /SAVE_VERSION_KEY = "plane-battle-save-version"/);
@@ -615,7 +615,7 @@ test("keeps the finished game free of starter preview code", async () => {
   assert.doesNotMatch(page, /爆弹/);
   assert.doesNotMatch(page, /lives/);
   assert.doesNotMatch(page, /arrowleft|arrowright|arrowup|arrowdown/);
-  assert.match(layout, /title:\s*"飞机大战 1\.5"/);
+  assert.match(layout, /title:\s*"空中霸权 1\.7 3D版"/);
   assert.match(layout, /export const viewport/);
   assert.match(layout, /width:\s*"device-width"/);
   assert.match(layout, /initialScale:\s*1/);

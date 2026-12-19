@@ -13,8 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "飞机大战 1.5",
-  description: "飞机大战 1.5，一个适配电脑和手机的无限空战游戏。",
+  title: "空中霸权 1.7 3D版",
+  description: "空中霸权 1.7 3D版，一个适配电脑和手机的无限空战游戏。",
   icons: {
     icon: "/favicon.svg",
     shortcut: "/favicon.svg",

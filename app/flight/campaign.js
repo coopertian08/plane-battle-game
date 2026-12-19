@@ -52,7 +52,7 @@ const terrain = [
   [3, 4, 3, 5, 6, 7],
   [3, 4, 8, 5, 6, 9],
 ];
-export const saveKey = "plane-battle-3d-v1";
+export const saveKey = "plane-battle-3d-v1.7";
 export function loadProgress(raw) {
   let data;
   try {

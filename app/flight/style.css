@@ -478,5 +478,141 @@
     font-size: 11px;
   }
 }
-#flight .asset {display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#acc7d5;margin:5px 0 9px}
-#flight .asset a {color:#6be5ee;text-underline-offset:3px}
+#flight .asset {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  color: #acc7d5;
+  margin: 5px 0 9px;
+}
+#flight .asset a {
+  color: #6be5ee;
+  text-underline-offset: 3px;
+}
+#flight #settings {
+  margin: auto;
+  color: #f0f7fb;
+  background: linear-gradient(135deg, #142e40, #081722);
+  border: 1px solid #5d7988;
+  border-radius: 12px;
+  width: min(600px, 94vw);
+  max-height: 92dvh;
+  overflow: auto;
+  padding: 20px;
+  touch-action: pan-y;
+}
+#flight #settings::backdrop {
+  background: #03101bba;
+  backdrop-filter: blur(6px);
+}
+#settings header,
+#settings footer,
+#settings #bindings button,
+#settings .sliders label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#flight #settings h2 {
+  font-size: 26px;
+  font-weight: 800;
+  margin-top: 3px;
+}
+#flight #settings h3 {
+  margin: 14px 0 3px;
+  font-weight: bold;
+}
+#flight #settings p,
+#flight #settings footer {
+  color: #bad1dd;
+  font-size: 13px;
+  line-height: 1.55;
+  margin: 8px 0 12px;
+}
+#flight #settings footer {
+  margin: 16px 0 0;
+}
+#flight #settings button {
+  font-size: 14px;
+  padding: 8px 12px;
+  white-space: nowrap;
+}
+#settings #bindings,
+#settings #controlMode,
+#settings .sliders {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+#settings #controlMode {
+  margin-top: 15px;
+}
+#flight #settings [aria-pressed="true"] {
+  color: #ffd597;
+  border-color: #faba65;
+  background: #354346;
+}
+#flight #settings kbd {
+  color: #9aede7;
+  font: bold 14px monospace;
+}
+#flight #settings .sliders {
+  gap: 20px;
+  padding: 12px 0;
+  border-block: 1px solid #ffffff26;
+}
+#flight #settings label {
+  margin: 0;
+  letter-spacing: 0;
+  color: #fff;
+  white-space: nowrap;
+}
+#flight #settings input {
+  accent-color: #ffbc60;
+  min-width: 0;
+  width: 100%;
+  touch-action: none;
+}
+#settings output {
+  min-width: 36px;
+  text-align: right;
+  font: 13px monospace;
+}
+#flight #openSettings {
+  color: #ffca80;
+}
+#flight #hud.mouseFlight {
+  cursor: none;
+}
+@media (max-width: 540px) {
+  #flight #settings {
+    padding: 12px;
+  }
+  #flight #settings button {
+    padding: 8px 5px;
+    font-size: 13px;
+  }
+  #flight #settings .sliders {
+    grid-template-columns: 1fr;
+    gap: 9px;
+  }
+}
+@media (min-width: 541px) and (max-height: 790px) {
+  #flight #settings {
+    padding: 14px 18px;
+    max-height: 96dvh;
+  }
+  #flight #settings button {
+    padding-block: 5px;
+  }
+  #flight #settings footer,
+  #flight #settings h3,
+  #settings #controlMode {
+    margin-top: 9px;
+  }
+}
+#flight #settings #bindings button[aria-pressed="true"] kbd {
+  color: #ffce89;
+}

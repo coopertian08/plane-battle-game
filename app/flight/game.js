@@ -1,3 +1,5 @@
+import { settings } from "./settings.js";
+import { mouseAxis, flightInput } from "./controls.js";
 import { aircraft, assetURL } from "./airframes.js";
 import { createBay } from "./bay.js";
 import { depot } from "./depot.js";
@@ -32,10 +34,11 @@ function release(group) {
 export function launch(root, rules) {
   root.innerHTML = `<div id="flight"><canvas id="gl"></canvas><canvas id="hud"></canvas>
 <dialog id="depot"><header><strong id="depotTitle"></strong><button id="closeDepot">返回</button></header><nav id="tabs"><button>商店</button><button>升级</button><button>蓝图</button><button>仓库</button></nav><div id="receipt" aria-live="polite"></div><div id="stock"></div></dialog>
-<div class="top" hidden><button data-code="KeyC">诱饵 C</button><button data-code="KeyF">方位 F</button><button id="view">切换视角 V</button><button id="pause">暂停 P</button></div>
+<dialog id="settings"></dialog>
+<div class="top" hidden><button id="decoy" data-code="flare">干扰弹</button><button id="view">视角</button><button id="pause">暂停</button></div>
 <div class="touch" hidden><div class="pad"><i></i></div><div class="weapons">
-<button data-code="ShiftLeft">加速</button><button data-code="ControlLeft">减速</button>
-<button data-code="KeyM">导弹</button><button data-code="Space">机炮</button></div></div>
+<button data-code="accelerate">加速</button><button data-code="brake">减速</button>
+<button data-code="missile">导弹</button><button data-code="gun">机炮</button></div></div>
 <div class="brief"><section id="collection" hidden>
 <div class="serial">HANGAR　 /　01</div>
 <h1>战机机库</h1><div id="total"></div>
@@ -46,8 +49,8 @@ export function launch(root, rules) {
 <div id="status" aria-live="polite"></div>
 <button id="equip">选用战机</button> <button id="return">返回任务</button>
 </section><section id="mainPanel">
-<div class="serial">FLIGHT OPS　 /　04</div>
-<h1>空域截击</h1>
+<div class="serial">AIR SUPREMACY　 /　1.7 3D版</div>
+<h1>空中霸权</h1>
 <div class="guide" id="objective"></div>
 <div id="options"><div id="funds"></div><nav id="tools"><button>机库</button><button>商店</button><button>升级</button><button>蓝图</button><button>仓库</button></nav>
 <div id="modes"></div>
@@ -57,9 +60,8 @@ export function launch(root, rules) {
 <div id="mission"></div></div>
 <div id="reward"></div>
 <button class="primary" id="start">进入座舱　 →</button>
-<div class="guide">左键 / 空格　机炮　　右键拖动　操纵　　M　导弹<br>按住 F　方位　R　换目标　　V　视角　　P　暂停
-<div id="help">W / S　俯仰　　A / D　转弯　　Q / E　偏航<br>Shift / Ctrl　增减油门　　T　补油　C　诱饵</div></div>
-<div style="margin-top:12px;display:flex;gap:8px"><button id="back" hidden>返回机库</button><button id="classic">经典 2D 版</button></div>
+<div class="guide"><div id="guide"></div><div id="help"></div></div>
+<div style="margin-top:12px;display:flex;gap:8px"><button id="back" hidden>返回机库</button><button id="openSettings">设置</button><button id="classic">经典 2D 版</button></div>
 </section></div><button id="inspect">拖动查看机身　 /　重置视角</button></div>`;
   const $ = (s) => root.querySelector(s);
   const renderer = new T.WebGLRenderer({
@@ -94,8 +96,9 @@ export function launch(root, rules) {
     elapsed = 0,
     last = performance.now(),
     anim,
-    lock,
-    track = 0,
+    launchRequested = false,
+    master,
+    pointer = null,
     hits = 0,
     flash = 0,
     ammo,
@@ -107,6 +110,10 @@ export function launch(root, rules) {
     engine,
     volume,
     audio;
+  const controls = settings($, (prefs) => {
+    if (master) master.gain.value = prefs.volume / 100;
+  });
+  const label = controls.key;
   const keys = new Set(),
     abort = new AbortController();
   const listen = (node, event, fn) =>
@@ -143,11 +150,14 @@ export function launch(root, rules) {
     if (!window.AudioContext) return;
     if (!audio) {
       audio = new AudioContext();
+      master = audio.createGain();
+      master.gain.value = controls.prefs.volume / 100;
+      master.connect(audio.destination);
       engine = audio.createOscillator();
       engine.type = vintage ? "sawtooth" : "triangle";
       volume = audio.createGain();
       volume.gain.value = 0;
-      engine.connect(volume).connect(audio.destination);
+      engine.connect(volume).connect(master);
       engine.start();
     }
     audio.resume();
@@ -162,7 +172,7 @@ export function launch(root, rules) {
     osc.frequency.exponentialRampToValueAtTime(22, audio.currentTime + 0.13);
     gain.gain.value = strength;
     gain.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + 0.25);
-    osc.connect(gain).connect(audio.destination);
+    osc.connect(gain).connect(master);
     osc.start();
     osc.stop(audio.currentTime + 0.26);
   }
@@ -187,18 +197,22 @@ export function launch(root, rules) {
         ? "最高纪录　" + progress[1] + " 架"
         : "";
     if (next === "over" && earned) $("#reward").textContent += "　" + earned;
-    $(".serial").textContent =
+    $("#mainPanel .serial").textContent =
       next === "menu"
-        ? "FLIGHT OPS　 /　04"
+        ? "AIR SUPREMACY　 /　1.7 3D版"
         : modes[campaign] +
           (campaign === 1 ? "" : "　 /　第 " + (stage + 1) + " 关");
     const flying = next === "fly";
+    hud.classList.toggle(
+      "mouseFlight",
+      flying && controls.prefs.mode === "mouse",
+    );
     $(".brief").hidden = flying;
     $(".top").hidden = $(".touch").hidden = !flying;
     $("#options").hidden = next !== "menu";
     $("#inspect").hidden = next !== "menu";
     $("#back").hidden = next === "menu";
-    $("h1").textContent = title || "空域截击";
+    $("#mainPanel h1").textContent = title || "空中霸权";
     $("#objective").textContent =
       next === "menu"
         ? ""
@@ -262,7 +276,6 @@ export function launch(root, rules) {
     mission,
     wave,
     won = false,
-    preferred = null,
     mouseFire = false,
     tap = false;
   let mods,
@@ -275,6 +288,7 @@ export function launch(root, rules) {
     refuels = 0,
     decoys = 0,
     kick = 0,
+    firingSide = 1,
     earned = "";
   const store = depot($, rules, hangars[0], () => configure(campaign, stage));
   store.migrate(hangars, progress);
@@ -580,7 +594,7 @@ export function launch(root, rules) {
     enemies = [];
     rounds = [];
     sparks = [];
-    hits = elapsed = track = cool = burst = flash = 0;
+    hits = elapsed = cool = burst = flash = 0;
     first = true;
     mods = store.levels(plane);
     flash = heat = flare = kick = 0;
@@ -613,16 +627,12 @@ export function launch(root, rules) {
     missiles = maxMissiles;
     wave = 0;
     won = false;
-    lock = null;
     spawn();
     state("fly");
   }
   function spawn() {
     model.userData.load(missiles);
     wave++;
-    preferred = null;
-    lock = null;
-    track = 0;
     const count = campaign === 1 ? Math.min(3, wave) : mission.size;
     for (let i = 0; i < count; i++) {
       const name = vintage
@@ -655,10 +665,10 @@ export function launch(root, rules) {
           .normalize()
           .multiplyScalar(p.speed * 0.76),
         id: i,
-        next: elapsed + 0.46 + i * 0.23,
+        next: elapsed + 1.15 + i * 0.45,
         salvo: 0,
         missiles: vintage || name === "F-117" ? 0 : 2,
-        launch: elapsed + 0.95 + i * 1.25,
+        launch: elapsed + 1.7 + i * 1.65,
         commit: 0,
         breakUntil: 0,
       });
@@ -666,7 +676,8 @@ export function launch(root, rules) {
   }
   function clear() {
     keys.clear();
-    drag = null;
+    launchRequested = false;
+    pointer = null;
     mouseFire = tap = false;
     aimX = aimY = 0;
     $(".pad i").style.transform = "";
@@ -703,69 +714,79 @@ export function launch(root, rules) {
   listen(document, "visibilitychange", () => {
     if (document.hidden && mode === "fly") pause();
   });
+  function press(action) {
+    if (mode !== "fly" || !action) return;
+    keys.add(action);
+    if (action === "fuel" && refuels && p.fuel < 0.98) {
+      p.fuel = 1;
+      refuels--;
+    }
+    if (action === "flare" && decoys && flare <= 0) {
+      decoys--;
+      flare = 3;
+      bang(0.08);
+    }
+    if (action === "view") view();
+    if (action === "missile") launchRequested = true;
+    if (action === "gun") tap = true;
+  }
   listen(window, "keydown", (e) => {
-    if (e.metaKey || e.altKey) return;
-    if (mode === "fly" && !e.repeat) {
-      if (e.code === "KeyT" && refuels && p.fuel < 0.98) {
-        p.fuel = 1;
-        refuels--;
-      }
-      if (e.code === "KeyC" && decoys && flare <= 0) {
-        decoys--;
-        flare = 3;
-        bang(0.08);
-      }
-    }
-    if (mode === "fly" && !e.repeat && e.code === "KeyR") {
-      const contacts = enemies.filter((e) => e.visible);
-      preferred =
-        contacts[(contacts.indexOf(preferred || lock) + 1) % contacts.length] ||
-        null;
-    }
-    if (!e.repeat && ["KeyP", "Escape"].includes(e.code)) {
-      pause();
+    if (e.metaKey || e.altKey || $("#settings").open || $("#depot").open)
+      return;
+    const action = controls.action(e.code);
+    if (
+      (action === "pause" || e.code === "Escape") &&
+      (mode === "fly" || mode === "pause")
+    ) {
+      e.preventDefault();
+      if (!e.repeat) pause();
       return;
     }
-    if (mode !== "fly") return;
+    if (mode !== "fly" || !action) return;
     e.preventDefault();
-    keys.add(e.code);
-    if (!e.repeat && e.code === "KeyV") view();
+    if (!e.repeat) press(action);
   });
-  listen(window, "keyup", (e) => keys.delete(e.code));
+  listen(window, "keyup", (e) => keys.delete(controls.action(e.code)));
   for (const btn of root.querySelectorAll("[data-code]")) {
     btn.onpointerdown = (e) => {
       e.preventDefault();
       btn.setPointerCapture(e.pointerId);
-      if (btn.dataset.code === "KeyC" && decoys && flare <= 0) {
-        decoys--;
-        flare = 3;
-        bang(0.08);
-      }
-      keys.add(btn.dataset.code);
+      press(btn.dataset.code);
     };
     btn.onlostpointercapture = () => keys.delete(btn.dataset.code);
   }
   hud.oncontextmenu = (e) => e.preventDefault();
-  let drag = null;
   hud.onmousedown = (e) => {
     if (mode !== "fly") return;
     e.preventDefault();
     if (e.button === 0) mouseFire = tap = true;
-    if (e.button === 2) drag = [e.clientX, e.clientY];
+    if (e.button === 2) press("flare");
   };
   listen(window, "mouseup", (e) => {
     if (e.button === 0) mouseFire = false;
-    if (e.button === 2) {
-      drag = null;
+    if (e.button === 2) keys.delete("flare");
+  });
+  hud.onpointermove = (e) => {
+    if (
+      mode !== "fly" ||
+      e.pointerType !== "mouse" ||
+      controls.prefs.mode !== "mouse"
+    )
+      return;
+    const rect = hud.getBoundingClientRect();
+    pointer = [
+      (e.clientX - rect.left) / rect.width,
+      (e.clientY - rect.top) / rect.height,
+    ];
+    aimX = mouseAxis(pointer[0] * 2 - 1);
+    aimY = mouseAxis(1 - pointer[1] * 2);
+  };
+  hud.onpointerleave = () => {
+    if (pointer) {
+      pointer = null;
       aimX = aimY = 0;
     }
-  });
-  listen(window, "mousemove", (e) => {
-    if (mode === "fly" && drag && e.buttons & 2) {
-      aimX = clamp((e.clientX - drag[0]) / 110, -1, 1);
-      aimY = clamp((e.clientY - drag[1]) / 110, -1, 1);
-    }
-  });
+  };
   const pad = $(".pad");
   pad.onpointerdown = (e) => {
     pad.setPointerCapture(e.pointerId);
@@ -782,8 +803,22 @@ export function launch(root, rules) {
     aimX = aimY = 0;
     $(".pad i").style.transform = "";
   };
-  function shot(origin, vel, target = null, hostile = false) {
-    const obj = target ? missileModel() : new T.Group();
+  function gunMount(side) {
+    const [length, span] = fleet[plane];
+    return V(
+      side * min(4.7, span * 0.26),
+      -length * 0.041,
+      -length * 0.112,
+    ).applyQuaternion(p.q);
+  }
+  function shot(
+    origin,
+    vel,
+    target = null,
+    hostile = false,
+    missile = !!target,
+  ) {
+    const obj = missile ? missileModel() : new T.Group();
     scene.add(obj);
     const color = hostile ? 0xff5832 : 0xffba4b;
     const luminous = (c, opacity = 1) =>
@@ -794,7 +829,7 @@ export function launch(root, rules) {
         depthWrite: false,
         blending: T.AdditiveBlending,
       });
-    if (target) {
+    if (missile) {
       obj.scale.setScalar(1.35);
       for (const [r, len, col] of [
         [0.22, 4, 0xff7620],
@@ -841,7 +876,8 @@ export function launch(root, rules) {
       vel,
       target,
       hostile,
-      ttl: target ? 6 : 2.6,
+      missile,
+      ttl: missile ? 6 : 2.6,
       age: 0,
       trail: [],
     });
@@ -895,7 +931,7 @@ export function launch(root, rules) {
     flash = max(0, flash - dt);
     const [, , , , , , , , vmax, stall, rate] = fleet[plane];
     p.throttle = clamp(
-      p.throttle + (key("ShiftLeft") - key("ControlLeft")) * dt * 0.44,
+      p.throttle + (key("accelerate") - key("brake")) * dt * 0.44,
       0,
       1,
     );
@@ -918,14 +954,12 @@ export function launch(root, rules) {
     const authority =
       clamp((p.speed / stall - 0.6) * 1.4, 0.18, 1) *
       (0.65 + (p.hp / maxHp) * 0.35);
-    let bank = clamp(key("KeyA") - key("KeyD") - aimX, -1, 1);
-    let pull = clamp(key("KeyS") - key("KeyW") + aimY, -1, 1);
-    const yaw = bank * 0.74 + (key("KeyQ") - key("KeyE")) * 0.44;
-    // Assisted coordinated turn around the horizon, with independent bank.
+    const { roll, bank, yaw, pull } = flightInput(key, aimX, aimY);
     const phi = Math.atan2(V(1, 0, 0).applyQuaternion(p.q).y, up(p.q).y);
+    const error = Math.atan2(sin(bank - phi), cos(bank - phi));
     p.roll = damp(
       p.roll,
-      clamp((bank * 1.08 - phi) * 4, -rate, rate) * authority,
+      (roll ? roll * rate : clamp(error * 4, -rate, rate)) * authority,
       8,
       dt,
     );
@@ -943,7 +977,7 @@ export function launch(root, rules) {
     const f = forward(p.q),
       lift = up(p.q);
     p.load = clamp(
-      1 + p.pitch * 2,
+      1 + p.pitch * 2 + abs(bank) * abs(p.yaw) * 1.6,
       -2.5,
       min(vintage ? 5 : 9, (p.speed / stall) ** 2),
     );
@@ -955,7 +989,10 @@ export function launch(root, rules) {
       (heat > 0.95 ? 0.62 : 1);
     const drag =
       (vintage ? 6 : 27) * (p.speed / vmax) ** 2 + 1.7 + 0.17 * p.load ** 2;
-    p.speed = max(23, p.speed + (thrust - drag - f.y * 9.81) * dt);
+    // Deploy the air brake while slowing down, then coast at the reduced throttle.
+    const airBrake =
+      key("brake") * (vintage ? 8 : 32) * clamp(p.speed / stall - 1, 0, 1);
+    p.speed = max(23, p.speed + (thrust - drag - airBrake - f.y * 9.81) * dt);
     const dir = f
       .clone()
       .multiplyScalar(p.speed)
@@ -969,8 +1006,8 @@ export function launch(root, rules) {
       return state("over", "撞击地面");
     if (max(abs(p.pos.x), abs(p.pos.z)) > 18100 || p.pos.y > 11500)
       return state("over", "飞离战区");
-    if (preferred && preferred.hp <= 0) preferred = null;
-    let best = 0.969,
+    // Only sample the pilot's sight on a launch press. No persistent target.
+    let best = cos((6 * PI) / 180),
       selected = null;
     for (const e of enemies) {
       const pos = e.obj.position,
@@ -991,14 +1028,11 @@ export function launch(root, rules) {
           if (sample.y <= land.height(sample.x, sample.z)) e.visible = false;
         }
       }
-      if (
-        e.visible &&
-        (!e.echo || Math.cos(az - elapsed * PI) > 0.996 || lock === e)
-      ) {
+      if (e.visible && (!e.echo || Math.cos(az - elapsed * PI) > 0.996)) {
         e.echo = pos.clone();
         e.ping = elapsed;
       }
-      if (alignment > best && e.visible && (!preferred || preferred === e)) {
+      if (launchRequested && alignment > best && e.visible) {
         best = alignment;
         selected = e;
       }
@@ -1037,7 +1071,7 @@ export function launch(root, rules) {
       const angle = heading.angleTo(patrol);
       const factor = min(
         1,
-        (dt * (vintage ? 0.64 : 0.77 + min(stage, 20) * 0.008)) /
+        (dt * (vintage ? 0.51 : 0.59 + min(stage, 20) * 0.007)) /
           max(0.00001, angle),
       );
       const course = heading
@@ -1061,9 +1095,9 @@ export function launch(root, rules) {
       if (
         e.visible &&
         elapsed >= e.next &&
-        dist < 1500 &&
+        dist < 1250 &&
         dist > 55 &&
-        facing > 0.89
+        facing > 0.935
       ) {
         const aim = d.clone().multiplyScalar(dist);
         for (let j = 0; j < 3; j++) {
@@ -1074,21 +1108,21 @@ export function launch(root, rules) {
             .addScaledVector(dir, p.speed * t);
         }
         aim.y += 4.905 * (aim.length() / 940) ** 2;
-        aim.addScaledVector(V().randomDirection(), 5 + dist * 0.007);
+        aim.addScaledVector(V().randomDirection(), 7 + dist * 0.009);
         shot(pos, aim.normalize().multiplyScalar(940), null, true);
-        e.salvo = (e.salvo + 1) % 5;
-        e.next = elapsed + (e.salvo ? 0.115 : 1.12);
+        e.salvo = (e.salvo + 1) % 4;
+        e.next = elapsed + (e.salvo ? 0.14 : 1.58);
       }
       const tracking =
         e.visible &&
         e.missiles > 0 &&
         dist > 520 &&
-        dist < 2850 &&
-        facing > 0.936 &&
+        dist < 2250 &&
+        facing > 0.96 &&
         !flare;
       e.commit = tracking ? e.commit + dt : 0;
       if (
-        e.commit > 0.82 &&
+        e.commit > 1.46 &&
         elapsed > e.launch &&
         !rounds.some((b) => b.hostile && b.target && !b.lost)
       ) {
@@ -1106,53 +1140,57 @@ export function launch(root, rules) {
         );
         e.obj.userData.load(--e.missiles);
         e.commit = 0;
-        e.launch = elapsed + 8;
+        e.launch = elapsed + 12;
         bang(0.14);
       }
     }
-    if (preferred && !preferred.visible) preferred = null;
-    track = selected && lock === selected ? track + dt : 0;
-    lock = selected;
     cool -= dt;
     burst -= dt;
-    if ((key("Space") || mouseFire || tap) && cool <= 0 && ammo > 0) {
-      const muzzle = V(ammo % 2 ? 1.58 : -1.58, -0.64, -3.1).applyQuaternion(
-        p.q,
-      );
+    if ((key("gun") || mouseFire || tap) && cool <= 0 && ammo > 0) {
+      firingSide = ammo % 2 ? 1 : -1;
+      const muzzle = gunMount(firingSide);
       const origin = p.pos.clone().add(muzzle);
+      // Both wing guns converge on the sight line at 480 m.
       const velocity = dir
         .clone()
-        .multiplyScalar(p.speed + 860)
-        .addScaledVector(muzzle, -2.4)
+        .multiplyScalar(480)
+        .sub(muzzle)
+        .normalize()
+        .multiplyScalar(860)
+        .addScaledVector(dir, p.speed)
         .addScaledVector(V().randomDirection(), 1.4);
       shot(origin, velocity);
+      rounds.at(-1).side = firingSide;
       kick = 0.052;
       cool = 0.066;
       tap = false;
       ammo--;
       bang(0.046);
     }
-    if (key("KeyM") && lock && track > 0.85 && missiles && burst <= 0) {
+    if (launchRequested && missiles && burst <= 0) {
       const rail = model.userData.hardpoint(missiles).applyQuaternion(p.q);
       shot(
         p.pos.clone().add(rail),
         dir
           .clone()
-          .multiplyScalar(p.speed + 95)
+          .multiplyScalar(p.speed + (selected ? 95 : 650))
           .addScaledVector(up(p.q), -8),
-        lock,
+        selected,
+        false,
+        true,
       );
       missiles--;
       model.userData.load(missiles);
       burst = 1.1;
       bang(0.1);
     }
+    launchRequested = false;
     for (const b of rounds) {
       b.ttl -= dt;
       b.age += dt;
-      if (b.target || b.age < 0.2) {
+      if (b.missile || b.age < 0.2) {
         b.trail.unshift(b.obj.position.clone());
-        if (b.trail.length > (b.target ? 28 : 8)) b.trail.pop();
+        if (b.trail.length > (b.missile ? 28 : 8)) b.trail.pop();
       }
       if (b.hostile && b.target) {
         if (flare && !b.lost) {
@@ -1163,8 +1201,8 @@ export function launch(root, rules) {
           const desired = p.pos.clone().sub(b.obj.position);
           desired.addScaledVector(dir, (p.speed * desired.length()) / 990);
           b.vel.lerp(
-            desired.normalize().multiplyScalar(635),
-            1 - Math.exp(-dt * 2.25),
+            desired.normalize().multiplyScalar(570),
+            1 - Math.exp(-dt * 1.7),
           );
         }
       } else if (b.target && b.target.hp > 0) {
@@ -1186,15 +1224,16 @@ export function launch(root, rules) {
       const close = (pos, r) =>
         segment.closestPointToPoint(pos, true, V()).distanceTo(pos) < r;
       if (b.hostile && !b.lost && close(p.pos, b.target ? 19 : 8)) {
-        p.hp -= b.target ? 39 : 8;
+        p.hp -= b.target ? 27 : 6;
         flash = 0.26;
         b.ttl = 0;
         bang(0.12);
       }
       if (!b.hostile)
         for (const e of enemies) {
-          if (e.hp <= 0 || !close(e.obj.position, b.target ? 21 : 10)) continue;
-          e.hp -= b.target ? 5 : 1 + mods.firepower * 0.28;
+          if (e.hp <= 0 || !close(e.obj.position, b.missile ? 21 : 10))
+            continue;
+          e.hp -= b.missile ? 5 : 1 + mods.firepower * 0.28;
           b.ttl = 0;
           if (e.hp <= 0) {
             hits++;
@@ -1238,10 +1277,37 @@ export function launch(root, rules) {
     c.save();
     c.globalCompositeOperation = "lighter";
     for (const b of rounds) {
-      if (!b.target && b.age > 0.185) continue;
+      if (!b.missile && b.age > 0.185) continue;
       const points = [b.obj.position, ...b.trail].map((v) =>
         v.clone().project(camera),
       );
+      // Bridge the near-field segment to the outer canopy edge. Historical
+      // world-space samples can pass behind the moving camera between frames.
+      if (first && b.side) {
+        if (b.age < 0.071) {
+          const tip = points[0],
+            fade = clamp((0.071 - b.age) / 0.036, 0, 1);
+          if (tip.z < 1 && tip.z > -1) {
+            const port = w * (0.5 + 0.426 * b.side),
+              level = h * 0.674;
+            const x = ((1 + tip.x) * w) / 2,
+              y = ((1 - tip.y) * h) / 2;
+            const streak = c.createLinearGradient(port, level, x, y);
+            streak.addColorStop(0, "#ff872500");
+            streak.addColorStop(0.16, "#ff872500");
+            streak.addColorStop(0.25, "#ff9f34");
+            streak.addColorStop(0.96, "#fff0af");
+            c.globalAlpha = fade * 0.84;
+            c.strokeStyle = streak;
+            c.lineWidth = 2.6;
+            c.beginPath();
+            c.moveTo(port, level);
+            c.lineTo(x, y);
+            c.stroke();
+          }
+        }
+        continue;
+      }
       for (let i = 1; i < points.length; i++) {
         const a = points[i - 1],
           d = points[i];
@@ -1259,15 +1325,15 @@ export function launch(root, rules) {
         c.lineTo(((d.x + 1) * w) / 2, ((1 - d.y) * h) / 2);
         c.lineCap = "round";
         c.globalAlpha =
-          (1 - i / (points.length + 1)) * (b.target ? 0.38 : 0.85);
-        c.strokeStyle = b.target
+          (1 - i / (points.length + 1)) * (b.missile ? 0.38 : 0.85);
+        c.strokeStyle = b.missile
           ? "#c9d7e3"
           : b.hostile
             ? "#ff4730"
             : "#ffab26";
-        c.lineWidth = b.target ? 3 + i * 0.37 : 3;
+        c.lineWidth = b.missile ? 3 + i * 0.37 : 3;
         c.stroke();
-        if (!b.target) {
+        if (!b.missile) {
           c.strokeStyle = "#fff6be";
           c.lineWidth = 1.3;
           c.stroke();
@@ -1275,8 +1341,9 @@ export function launch(root, rules) {
       }
     }
     if (kick > 0) {
-      const x = w * (ammo % 2 ? 0.37 : 0.63),
-        y = h * (first ? 0.65 : 0.53);
+      const gun = p.pos.clone().add(gunMount(firingSide)).project(camera);
+      const x = w * (first ? 0.5 + 0.426 * firingSide : (1 + gun.x) / 2),
+        y = h * (first ? 0.674 : (1 - gun.y) / 2);
       const glow = c.createRadialGradient(x, y, 0, x, y, h * 0.09);
       glow.addColorStop(0, "#ffe7a7");
       glow.addColorStop(0.24, "#ffb03f99");
@@ -1352,17 +1419,8 @@ export function launch(root, rules) {
         ? "已耗尽"
         : burst > 0
           ? "冷却中"
-          : track > 0.85
-            ? "已锁定"
-            : lock
-              ? "锁定 " + Math.floor((track / 0.85) * 100) + "%"
-              : "搜索中";
-    text(
-      "导弹 " + missiles + " 枚　" + stateLabel,
-      18,
-      94,
-      track > 0.85 && missiles ? "#ffce6e" : "#fff",
-    );
+          : label("missile") + " 发射";
+    text("导弹 " + missiles + " 枚　" + stateLabel, 18, 94, "#fff");
     if (armed)
       for (let i = 0; i < maxMissiles; i++) {
         c.fillStyle = i < missiles ? green : "#57717c";
@@ -1415,31 +1473,11 @@ export function launch(root, rules) {
       const v = e.obj.position.clone().project(camera),
         x = cx * (1 + v.x),
         y = cy * (1 - v.y);
-      const locked = lock === e && track > 0.85 && missiles > 0,
-        color = locked ? "#ffca64" : "#ff6954";
+      const color = "#ff6954";
       if (local.z < 0 && x > 28 && x < w - 28 && y > 28 && y < h - 28) {
         c.strokeStyle = color;
         c.strokeRect(x - 15, y - 15, 30, 30);
-        text(
-          (preferred === e ? "◆ " : "") +
-            e.name +
-            "  " +
-            Math.round(dist) +
-            " m",
-          x,
-          y - 23,
-          color,
-        );
-        if (lock === e && !locked && missiles) {
-          c.strokeStyle = "#ffce6e";
-          c.beginPath();
-          c.arc(x, y, 23, -PI / 2, -PI / 2 + PI * 2 * min(1, track / 0.85));
-          c.stroke();
-        }
-        if (locked) {
-          ring(x, y, 23, color);
-          text("LOCK", x, y + 40, color);
-        }
+        text(e.name + "  " + Math.round(dist) + " m", x, y - 23, color);
         if (dist < 1500) {
           const lead = aimPoint(e).project(camera);
           ring(cx * (1 + lead.x), cy * (1 - lead.y), 5, "#fff");
@@ -1498,25 +1536,21 @@ export function launch(root, rules) {
         const X = x + d.x * scale,
           Y = y + d.z * scale;
         c.globalAlpha = max(0.28, 1 - (elapsed - e.ping) / 2.5);
-        c.fillStyle = e === lock ? "#ffd053" : "#ff7561";
+        c.fillStyle = "#ff7561";
         c.fillRect(X - 3, Y - 3, 6, 6);
-        if (e === preferred || e === lock) ring(X, Y, 7, "#ffcf63");
         if (abs(d.y) > 80) text(d.y > 0 ? "+" : "−", X + 9, Y + 4);
         c.globalAlpha = 1;
       }
       text(range / 1000 + " km", x, y + r + 16);
     }
     const target =
-      preferred ||
-      lock ||
       enemies
         .filter((e) => e.visible)
         .sort(
           (a, b) =>
             a.obj.position.distanceToSquared(p.pos) -
             b.obj.position.distanceToSquared(p.pos),
-        )[0] ||
-      nearest();
+        )[0] || nearest();
     if (target && target.hp > 0) {
       const d = target.obj.position.clone().sub(p.pos),
         alt = Math.round(d.y);
@@ -1534,9 +1568,13 @@ export function launch(root, rules) {
         alt +
         " m" +
         (local.z > 0
-          ? "　后方 · A / D 回转"
+          ? "　后方 · " +
+            label("hardLeft") +
+            " / " +
+            label("hardRight") +
+            " 急转"
           : !target.visible
-            ? "　失联 · F 搜索"
+            ? "　雷达失联"
             : "");
       const width = c.measureText(info).width + 20;
       c.fillStyle = "#061723ba";
@@ -1551,7 +1589,7 @@ export function launch(root, rules) {
           : max(abs(p.pos.x), abs(p.pos.z)) > 15400
             ? "接近边界 · 请返航"
             : elapsed < 5
-              ? "瞄准白圈按左键开火　 / 　V 切换视角"
+              ? "瞄准白圈按左键开火　 / 　" + label("view") + " 切换视角"
               : "";
     if (warning && (elapsed > 5 || w > 770))
       text(warning, cx, max(65, h * 0.18), "#fff3a8");
@@ -1560,9 +1598,11 @@ export function launch(root, rules) {
       text(
         "油 " +
           Math.round(p.fuel * 100) +
-          "%　T ×" +
+          "%　" +
+          label("fuel") +
+          " ×" +
           refuels +
-          "　C ×" +
+          "　干扰弹 ×" +
           decoys,
         16,
         140,
@@ -1580,32 +1620,23 @@ export function launch(root, rules) {
         inbound
           ? "导弹来袭　" +
               Math.round(inbound.obj.position.distanceTo(p.pos)) +
-              " m　·　C 释放诱饵"
+              " m　·　右键释放干扰弹"
           : "敌机正在锁定",
         cx,
         h * 0.31,
         "#ff5442",
       );
     }
-    if ((key("KeyF") && target) || flare) {
+    if (flare) {
       c.textAlign = "center";
-      if (flare) text("诱饵干扰中", cx, h * 0.26, "#ffdf82");
-      else {
-        const rel = target.obj.position
-          .clone()
-          .sub(p.pos)
-          .applyQuaternion(p.q.clone().invert());
-        const az = Math.round((Math.atan2(rel.x, -rel.z) * 180) / PI);
-        text(
-          (az < 0 ? "◀ 左转 " : "右转 ▶ ") +
-            abs(az) +
-            "°　" +
-            (rel.y > 0 ? "拉起" : "下压"),
-          cx,
-          h * 0.26,
-          "#ffdf82",
-        );
-      }
+      text("干扰弹生效中", cx, h * 0.26, "#ffdf82");
+    }
+    if (pointer) {
+      const x = pointer[0] * w,
+        y = pointer[1] * h;
+      ring(x, y, 9, "#e5ffff");
+      c.fillStyle = "#fff";
+      c.fillRect(x - 1, y - 1, 3, 3);
     }
     if (flash) {
       c.fillStyle = "rgba(255,40,0," + flash + ")";
@@ -1658,6 +1689,14 @@ export function launch(root, rules) {
           .addScaledVector(up(p.q), l * 0.52);
         camera.rotateX(-0.105);
       }
+    }
+    const shake = ((kick * 0.065 + flash * 0.045) * controls.prefs.shake) / 100;
+    if (shake) {
+      camera.rotateX(shake * sin(elapsed * 143));
+      camera.rotateY(shake * cos(elapsed * 181));
+    }
+    for (const b of rounds) {
+      if (b.side) b.obj.visible = !first || b.age > 0.022;
     }
     land.sky.position.copy(camera.position);
     renderer.render(scene, camera);

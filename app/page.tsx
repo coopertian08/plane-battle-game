@@ -46,7 +46,7 @@ const PLANE_KEY = "plane-battle-selected-plane";
 const UNLOCKED_PLANES_KEY = "plane-battle-unlocked-planes";
 const CAMPAIGN_STAGE_KEY = "plane-battle-campaign-stage";
 const STORY_PROGRESS_KEY = "plane-battle-story-progress";
-const GAME_VERSION = "1.5";
+const GAME_VERSION = "1.7";
 const STORY_UNLOCK_STAGE = 10;
 const MAX_ACTIVE_ENEMIES = 7;
 const STORY_PLAYER_HEALTH_MULTIPLIER = 1.75;
@@ -6241,7 +6241,7 @@ function Classic({ inactive = false }: { inactive?: boolean }) {
               {showMainMenu && (
                 <>
                   <p>无限空战 · {GAME_VERSION}版本</p>
-                  <h1>飞机大战</h1>
+                  <h1>空中霸权</h1>
                   <div className="main-plane-summary">
                     <div className={getPlanePreviewClass(selectedPlane)} aria-hidden="true">
                       <i />
@@ -6439,7 +6439,7 @@ function Classic({ inactive = false }: { inactive?: boolean }) {
               {showPause && (
                 <>
                   <p>战斗暂停</p>
-                  <h1>飞机大战</h1>
+                  <h1>空中霸权</h1>
                   <div className="panel-actions">
                     <button className="primary-action" type="button" onClick={togglePause}>
                       继续战斗
@@ -6454,7 +6454,7 @@ function Classic({ inactive = false }: { inactive?: boolean }) {
               {showOver && (
                 <>
                   <p>任务结束</p>
-                  <h1>飞机大战</h1>
+                  <h1>空中霸权</h1>
                   <div className="hangar-summary">
                     <div>
                       <span>分数</span>
