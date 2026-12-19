@@ -1,5 +1,6 @@
+import { parkedAircraft } from "./airframes.js";
 import * as T from "three";
-import { aircraft, fleet, part, V, box, tube, batch } from "./models.js";
+import { fleet, part, V, box, tube, batch } from "./models.js";
 
 function room(scene) {
   const g = new T.Group(),
@@ -137,8 +138,8 @@ export function createBay(release) {
     jet,
     key,
     focus = V(),
-    angle = 1.1,
-    tilt = 0.32,
+    angle = 0.86,
+    tilt = 0.46,
     radius = 29,
     scale,
     floor,
@@ -170,11 +171,18 @@ export function createBay(release) {
     level = n;
     const [l, b, , , , , , layout] = fleet[name];
     scale = 16 / Math.max(l, b);
-    jet = aircraft(name);
+    jet = parkedAircraft(name, () => {
+      if (plane === name && !jet.userData.retired) level = -1;
+    });
+    document.querySelector("#modelKind").textContent = jet.userData.blender
+      ? "Blender 模型"
+      : "轻量模型";
     jet.userData.load(n + 4);
     const bounds = new T.Box3().setFromObject(jet);
     floor = Math.max(-bounds.min.y + 0.16, l * 0.123);
-    gear(jet, l, b, floor, layout.includes("prop"));
+    if (jet.userData.blender && ["D3A", "E13A"].includes(name))
+      floor = -bounds.min.y;
+    else gear(jet, l, b, floor, layout.includes("prop"));
     jet.scale.setScalar(scale);
     jet.position.y = floor * scale + 0.04;
     scene.add(jet);
@@ -247,9 +255,9 @@ export function createBay(release) {
     const k = 1 - Math.exp(-dt * 5),
       portrait = w / h < 0.85;
     focus.lerp(anchor, k);
-    angle += ((target?.[1] ?? 1.07) + orbit - angle) * k;
+    angle += ((target?.[1] ?? 0.86) + orbit - angle) * k;
     tilt +=
-      (Math.max(0.06, Math.min(1.4, (target?.[2] ?? 0.28) + elev - 0.45)) -
+      (Math.max(0.06, Math.min(1.4, (target?.[2] ?? 0.46) + elev - 0.45)) -
         tilt) *
       k;
     const distance = Math.min(29, (target ? 15 : 36) / zoom);

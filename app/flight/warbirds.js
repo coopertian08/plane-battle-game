@@ -13,7 +13,7 @@ import {
 
 // Individual planforms. Wing stations give span fraction, leading/trailing
 // edges relative to the datum and dihedral rise. Engine stations are in metres.
-const plans = {
+export const plans = {
   "P-40": {
     paint: 0x657149,
     wing: [

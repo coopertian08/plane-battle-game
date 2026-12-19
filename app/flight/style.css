@@ -478,3 +478,5 @@
     font-size: 11px;
   }
 }
+#flight .asset {display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#acc7d5;margin:5px 0 9px}
+#flight .asset a {color:#6be5ee;text-underline-offset:3px}

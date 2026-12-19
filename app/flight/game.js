@@ -1,3 +1,4 @@
+import { aircraft, assetURL } from "./airframes.js";
 import { createBay } from "./bay.js";
 import { depot } from "./depot.js";
 import {
@@ -11,7 +12,7 @@ import {
   saveKey,
 } from "./campaign.js";
 import * as T from "three";
-import { fleet, aircraft, V, part, missileModel } from "./models.js";
+import { fleet, V, part, missileModel } from "./models.js";
 import { world, maps } from "./world";
 import { cockpit } from "./cockpit";
 import "./style.css";
@@ -22,6 +23,7 @@ const forward = (q) => V(0, 0, -1).applyQuaternion(q);
 const up = (q) => V(0, 1, 0).applyQuaternion(q);
 function release(group) {
   group.traverse((m) => {
+    m.userData.retired = true;
     m.geometry?.dispose();
     m.material?.map?.dispose();
     m.material?.dispose();
@@ -38,6 +40,7 @@ export function launch(root, rules) {
 <div class="serial">HANGAR　 /　01</div>
 <h1>战机机库</h1><div id="total"></div>
 <select id="catalog" aria-label="查看机型"></select>
+<div class="asset"><span id="modelKind"></span><a download id="blendSource">下载 Blender 源文件 ↓</a></div>
 <div id="specs"></div><div id="parts"></div><div id="details"></div>
 <button id="purchase" class="primary"></button>
 <div id="status" aria-live="polite"></div>
@@ -224,7 +227,7 @@ export function launch(root, rules) {
       release(model);
     }
     plane = $("#plane").value;
-    model = aircraft(plane);
+    model = aircraft(plane, release);
     model.userData.load(4 + store.levels(plane).missiles);
     scene.add(model);
     vintage = fleet[plane][7].includes("prop");
@@ -302,6 +305,7 @@ export function launch(root, rules) {
       )
       .join("");
     $("#catalog").value = n;
+    $("#blendSource").href = assetURL(n, true);
     $("#total").textContent =
       "拥有 " +
       catalog.filter(store.owns).length +
@@ -624,7 +628,7 @@ export function launch(root, rules) {
       const name = vintage
         ? hangars[campaign === 2 ? 3 : 2][(stage + i + wave) % 5]
         : names[(names.indexOf(plane) + 12 + i * 3 + stage + wave - 1) % 30];
-      const obj = aircraft(name);
+      const obj = aircraft(name, release);
       obj.userData.load(vintage || name === "F-117" ? 0 : 2);
       scene.add(obj);
       obj.position
