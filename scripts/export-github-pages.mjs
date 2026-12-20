@@ -18,7 +18,7 @@ function getBasePath() {
 function prefixRootAssetPaths(html, basePath) {
   if (!basePath) return html;
   return html
-    .replaceAll("/assets/", `${basePath}/assets/`)
+    .replaceAll(/(?<![.a-zA-Z0-9_-])\/assets\//g, `${basePath}/assets/`)
     .replaceAll('"/favicon.svg', `"${basePath}/favicon.svg`)
     .replaceAll('"/file.svg', `"${basePath}/file.svg`)
     .replaceAll('"/globe.svg', `"${basePath}/globe.svg`)

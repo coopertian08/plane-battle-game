@@ -5300,13 +5300,16 @@ const serverMode = () => "loading";
 export default function Home() {
   const initial = useSyncExternalStore(subscribeMode, browserMode, serverMode);
   const [override, setMode] = useState<string>();
+  const [failure, setFailure] = useState("");
   const mode = override ?? initial;
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (mode !== "flight") return;
     let active = true;
     let dispose: (() => void) | undefined;
+    let loaded = false;
     import("./flight/game.js").then(({ launch }) => {
+      loaded = true;
       if (active) dispose = launch(root.current, {
         upgradeCatalog, shopPacks, dailyRewards, PLANE_IDS, getStageReward,
         getUpgradeRequirement, getPlaneUnlockRequirement, formatUpgradeRequirement,
@@ -5319,14 +5322,21 @@ export default function Home() {
       });
     }).catch((error) => {
       console.error(error);
-      if (active) setMode("error");
+      if (!active) return;
+      root.current?.replaceChildren();
+      setFailure(!loaded
+        ? "3D 游戏资源加载失败，请刷新页面重试。"
+        : /webgl/i.test(String(error))
+          ? "浏览器未能启动 WebGL 2，请检查硬件加速设置。"
+          : "3D 场景启动失败，请刷新页面重试。");
+      setMode("error");
     });
     return () => { active = false; dispose?.(); };
   }, [mode]);
   return <>
     {mode === "loading" && <><div style={{display:"none"}}><Classic inactive /></div><div style={{color:"white",padding:30}}>正在加载飞行场景…</div></>}
     {mode === "classic" && <><Classic /><button style={{position:"fixed",top:4,left:4,zIndex:9999,background:"#123",color:"white",padding:6}} onClick={() => { location.hash = ""; location.reload(); }}>3D 飞行</button></>}
-    {mode === "error" && <div style={{padding:32,color:"white"}}>3D 初始化失败，请开启 WebGL 2 和硬件加速。<button onClick={() => setMode("classic")}>进入经典版</button></div>}
+    {mode === "error" && <div style={{padding:32,color:"white"}}>{failure} <button onClick={() => location.reload()}>重新加载</button>　<button onClick={() => setMode("classic")}>进入经典版</button></div>}
     <div ref={root} />
   </>;
 }
