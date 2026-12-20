@@ -46,3 +46,26 @@ test("pitch, banks, sharp turns and axial roll are independent", () => {
     { yaw: -0.63, bank: -0.73, pull: -1, roll: 0 },
   );
 });
+
+import { Quaternion, Vector3 } from "three";
+import { attitude } from "../app/flight/controls.js";
+test("continuous local pitch crosses both poles twice without a forced roll", () => {
+  for (const pull of [-1, 1]) {
+    const p = { q: new Quaternion(), roll: 0, bank: 0, pitch: pull, yaw: 0 };
+    for (let i = 1; i <= 1440; i++) {
+      attitude(
+        p,
+        { pull, roll: 0, bank: 0, yaw: 0 },
+        1,
+        2.2,
+        (2 * Math.PI) / (720 * 0.73),
+      );
+      const f = new Vector3(0, 0, -1).applyQuaternion(p.q);
+      const up = new Vector3(0, 1, 0).applyQuaternion(p.q);
+      const angle = (i * Math.PI) / 360;
+      assert.ok(Math.abs(f.y - pull * Math.sin(angle)) < 1e-6);
+      assert.ok(Math.abs(up.y - Math.cos(angle)) < 1e-6);
+      assert.ok(Math.abs(p.roll) < 1e-6);
+    }
+  }
+});

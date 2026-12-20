@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Scene, Box3 } from "three";
+import { Scene, Box3, PerspectiveCamera, Raycaster, Vector3 } from "three";
 import { aircraft, fleet, missileModel } from "../app/flight/models.js";
-import { world, maps } from "../app/flight/world.js";
+import { world, maps, combatRadius } from "../app/flight/world.js";
 
 test("all aircraft have finite geometry, a full wingspan and upright tails", () => {
   assert.equal(Object.keys(fleet).length, 40);
@@ -130,5 +130,32 @@ test("each vintage engine shares its axis with a propeller and has a continuous 
       assert.equal(axis.y, hub.y, name);
       assert.ok(axis.z > hub.z && axis.z - hub.z < 0.6, name);
     }
+  }
+});
+
+test("expanded mountain sectors use the visible terrain for collision at high altitude and the map edges", () => {
+  const scene = new Scene();
+  const land = world(scene, 1, true);
+  const camera = new PerspectiveCamera(65, 1, 0.06, 48000);
+  camera.position.y = 14000;
+  land.update(camera);
+  assert.ok(camera.far > camera.position.y);
+  assert.equal(combatRadius, 36000);
+  const terrain = scene.children.find(
+    (o) => o.geometry?.parameters?.width === 96000,
+  );
+  assert.ok(terrain);
+  const down = new Vector3(0, -1, 0);
+  for (const [x, z] of [
+    [3050, 4711],
+    [-7601, 9469],
+    [26850, -29384],
+    [-35981, 35630],
+  ]) {
+    const [hit] = new Raycaster(new Vector3(x, 14000, z), down).intersectObject(
+      terrain,
+    );
+    assert.ok(hit);
+    assert.ok(Math.abs(land.height(x, z) - hit.point.y) < 0.001);
   }
 });

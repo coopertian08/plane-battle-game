@@ -39,6 +39,11 @@ def mat(code):
         shader = m.node_tree.nodes.get("Principled BSDF")
         for k, v in [("Base Color", m.diffuse_color), ("Metallic", m.metallic), ("Roughness", m.roughness)]:
             shader.inputs[k].default_value = v
+        if code == canopy:
+            shader.inputs["Alpha"].default_value = 0.44
+            shader.inputs["Roughness"].default_value = 0.14
+            m.surface_render_method = "BLENDED"
+            m.use_backface_culling = True
         palette[code] = m
     return palette[code]
 
@@ -47,6 +52,7 @@ steel = "64707a"
 titanium = "453f3c"
 black = "121a21"
 glass = "244356"
+canopy = "235173"
 seal = "2b333b"
 gold = "de9739"
 red = "c0382c"
@@ -243,6 +249,34 @@ def wing(g, sections, c, side, insignia=False):
     for t in [0.33, 0.51, 0.625, 0.83] if insignia else [0.56]:
         line(g, [point(t, u, 1, 0.003) for u in [0.03, 0.125, 0.26, 0.435, 0.635, 0.802, 0.96]], 0.006, trim)
     if insignia:
+        # Recessed aileron hinges, spoiler covers, inspection ports and fasteners.
+        for left, right in [(0.125, 0.49), (0.512, 0.785), (0.81, 0.96)]:
+            edge = 0.733 if prop else 0.689
+            border = [point(left + (right - left) * i / 8, edge, 1, 0.009) for i in range(9)]
+            line(g, [point(left, 0.976, 1, 0.009), *border, point(right, 0.976, 1, 0.009)], 0.011, seal)
+            for i in range(1, 8):
+                x, y, z = point(left + (right - left) * i / 8, edge - 0.024, 1, 0.011)
+                rod(g, (x, y, z - 0.007), (x, y, z + 0.004), 0.014, steel, 6)
+        for station in [0.28, 0.43, 0.566]:
+
+            def panel(angle, scale):
+                return point(
+                    station + 0.019 * scale * cos(angle), 0.41 + 0.045 * scale * sin(angle), 1, 0.011
+                )
+
+            for j in range(16):
+                a, b = pi * j / 8, pi * (j + 1) / 8
+                sheet(g, [panel(a, 0.84), panel(a, 1), panel(b, 1), panel(b, 0.84)], trim)
+        if not prop:
+            for station in [0.19, 0.27]:
+                corners = [
+                    (station, 0.515),
+                    (station + 0.07, 0.515),
+                    (station + 0.07, 0.644),
+                    (station, 0.644),
+                    (station, 0.515),
+                ]
+                line(g, [point(t, u, 1, 0.009) for t, u in corners], 0.008, trim)
         x, y, z = point(0.704, 0.415, 1, 0.018)
         emblem(g, x, y, z, min(0.049 * B, (sample(0.704)[3] - sample(0.704)[2]) * 0.265), nation)
         for t in [0.38, 0.65, 0.86]:
@@ -325,9 +359,35 @@ def cabin(a, b, h, w, tall, frames, facet=False):
     rings(
         g,
         [[arc(t, r, v, i * pi / n) for i in range(n + 1)] for t, r, v in stations],
-        lambda j, i: glass if i < n else seal,
+        lambda j, i: canopy if i < n else seal,
         not facet,
     )
+    # Cockpit tub, instrument coaming, harness and helmet below the glazing.
+    crew = "Flight_deck"
+    dual = "tandem" in layout or name in ["F-4", "SBD", "D3A", "E13A"]
+    wide = name in ["B-17", "G4M", "PBY"]
+    cube(crew, 0, a + 0.505 * (b - a), h + tall * 0.238, 1.18 * w, 0.55 * (b - a), 0.134, seal)
+    seats = (
+        [(0, 0.355), (0, 0.641)] if dual else [(-w * 0.32, 0.47), (w * 0.32, 0.47)] if wide else [(0, 0.456)]
+    )
+    for x, t in seats:
+        y = a + t * (b - a)
+        z = h + tall * (0.601 if t < 0.6 else 0.57)
+        r = min(0.154, w * 0.302, tall * 0.24)
+        cube(crew, x, y + r * 1.2, z - 0.102, r * 2.32, 0.124, 0.402, black)
+        cube(crew, x, y + r * 1.21, z + 0.056, r * 1.58, 0.136, 0.131, trim)
+        oval(crew, x, y, z - 0.218, r * 1.55, r, 0.16, "4a5140", 12)
+        oval(crew, x, y, z, r, r * 1.1, r * 1.15, "816743" if prop else "bdc5c4", 16)
+        oval(crew, x, y - r * 0.69, z + 0.006, r * 0.96, r * 0.56, r * 0.625, black, 12)
+        for side in [-1, 1]:
+            rod(
+                crew,
+                (x + side * r, y + 0.039, z - 0.112),
+                (x + side * r * 0.55, y - r, z - 0.268),
+                0.027,
+                "b39f6c",
+            )
+        cube(crew, x, y - r * 1.85, z - 0.18, 2 * r, 0.108, 0.146, black)
     for j in frames:
         t, r, v = stations[j]
         line(g, [arc(t, r, v, i * pi / n, 0.012) for i in range(n + 1)], 0.022, trim)
@@ -498,23 +558,34 @@ def jet():
                 ix,
                 n,
                 shape,
+                caps=False,
             )
             loft(
                 "Intake_rim",
-                [(y - 0.045, iz, iw * 0.95, ih * 0.95), (y + 0.019, iz, iw * 1.01, ih * 1.01)],
+                [
+                    (y + 0.58, iz, iw * 0.78, ih * 0.78),
+                    (y + 0.035, iz, iw * 0.895, ih * 0.886),
+                    (y - 0.058, iz, iw * 0.924, ih * 0.925),
+                    (y - 0.043, iz, iw * 0.99, ih * 0.984),
+                    (y + 0.019, iz, iw * 1.01, ih * 1.01),
+                ],
                 trim,
                 ix,
                 n,
                 shape,
+                caps=False,
             )
             loft(
                 "Inlet",
-                [(y - 0.054, iz, iw * 0.87, ih * 0.82), (y, iz, iw * 0.85, ih * 0.8)],
+                [(y + 0.566, iz, iw * 0.79, ih * 0.79), (y + 0.58, iz, iw * 0.796, ih * 0.796)],
                 black,
                 ix,
                 n,
                 shape,
             )
+            if duct in ["ramp", "tunnel", "split"]:
+                for j in range(3):
+                    cube("Splitter", ix, y + 0.366, iz + (j - 1) * ih * 0.39, iw * 1.64, 0.285, 0.022, seal)
             if duct == "ramp":
                 cube("Ramp", ix, y + 0.01, iz + 0.89 * ih, 2.08 * iw, 0.29, 0.075, steel)
             if tunnel:
@@ -570,6 +641,8 @@ def jet():
                     def p(angle, dy, rr):
                         return (x + r * rr * cos(angle), end + dy, z + r * rr * sin(angle))
 
+                    rod("Actuators", p(a + 0.15, -0.802, 1.105), p(a + 0.15, -0.39, 1.035), 0.019, steel, 8)
+                    rod("Actuators", p(a + 0.15, -0.42, 1.035), p(a + 0.15, -0.128, 0.968), 0.011, trim, 8)
                     sheet(
                         "Petals",
                         [
@@ -591,8 +664,15 @@ def jet():
                         titanium,
                     )
                 for radius in (0.42, 0.73):
-                    loft("Flameholder", [(end - 0.56, z, r * k, r * k) for k in (radius, radius + 0.072)],
-                         "8a462b", x, n=40, caps=False, smooth=False)
+                    loft(
+                        "Flameholder",
+                        [(end - 0.56, z, r * k, r * k) for k in (radius, radius + 0.072)],
+                        "8a462b",
+                        x,
+                        n=40,
+                        caps=False,
+                        smooth=False,
+                    )
                 rod("Turbine", (x, end - 0.59, z), (x, end - 0.43, z), r * 0.27, titanium, 24, r * 0.113)
                 band("Exhaust", x, end - 0.72, z, r * 1.093, r * 1.093, 0.065, steel)
         f, t, e, a = map(pos, plan)
@@ -861,6 +941,23 @@ def historic():
             x,
             40,
         )
+        # Individual overlapping cooling flaps on radial engine cowls.
+        if name != "P-40":
+            for i in range(18):
+
+                def flap(u, v):
+                    a = (i + u) * pi / 9
+                    return (
+                        x + r * (1.01 + 0.046 * v) * cos(a),
+                        y + 0.548 + 0.31 * v,
+                        z + r * (1.01 + 0.046 * v) * sin(a),
+                    )
+
+                sheet(
+                    g,
+                    [flap(0, 0), flap(0.949, 0), flap(0.949, 1), flap(0, 1)],
+                    shade(cowl, 0.88 if i % 2 else 0.97),
+                )
         band(g, x, y + 0.114, z, r * 1.01, r * 1.01, 0.068, steel)
         rod(g, (x, y - 0.025, z), (x, y + 0.036, z), r * 0.835, black, 32)
         for i in range(14):
@@ -972,7 +1069,7 @@ for index, spec in enumerate(fleet):
     bpy.context.view_layer.objects.active = scene.objects["Fuselage"]
     bpy.ops.object.join()
     for material in bpy.data.materials:
-        material.use_backface_culling = False
+        material.use_backface_culling = material.name == "Finish." + canopy
     bpy.ops.export_scene.gltf(
         filepath=str(OUT / (tag + ".glb")),
         export_format="GLB",

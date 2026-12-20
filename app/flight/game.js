@@ -1,5 +1,5 @@
 import { settings } from "./settings.js";
-import { mouseAxis, flightInput } from "./controls.js";
+import { attitude, mouseAxis, flightInput } from "./controls.js";
 import { aircraft, assetURL } from "./airframes.js";
 import { createBay } from "./bay.js";
 import { depot } from "./depot.js";
@@ -15,7 +15,7 @@ import {
 } from "./campaign.js";
 import * as T from "three";
 import { fleet, V, part, missileModel } from "./models.js";
-import { world, maps } from "./world";
+import { world, maps, combatRadius } from "./world";
 import { cockpit } from "./cockpit";
 import "./style.css";
 const { max, min, abs, sin, cos, PI } = Math;
@@ -26,6 +26,7 @@ const up = (q) => V(0, 1, 0).applyQuaternion(q);
 function release(group) {
   group.traverse((m) => {
     m.userData.retired = true;
+    if (m.isInstancedMesh) m.dispose();
     m.geometry?.dispose();
     m.material?.map?.dispose();
     m.material?.dispose();
@@ -75,7 +76,7 @@ export function launch(root, rules) {
   const low =
     ext &&
     /swiftshader|llvmpipe/i.test(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL));
-  const camera = new T.PerspectiveCamera(65, 1, 0.06, 48000);
+  const camera = new T.PerspectiveCamera(65, 1, 0.06, 180000);
   const hud = $("#hud"),
     ctx = hud.getContext("2d");
   let w,
@@ -620,6 +621,7 @@ export function launch(root, rules) {
       fuel: 1,
       hp: maxHp,
       roll: 0,
+      bank: 0,
       pitch: 0,
       yaw: 0,
     };
@@ -954,30 +956,12 @@ export function launch(root, rules) {
     const authority =
       clamp((p.speed / stall - 0.6) * 1.4, 0.18, 1) *
       (0.65 + (p.hp / maxHp) * 0.35);
-    const { roll, bank, yaw, pull } = flightInput(key, aimX, aimY);
-    const phi = Math.atan2(V(1, 0, 0).applyQuaternion(p.q).y, up(p.q).y);
-    const error = Math.atan2(sin(bank - phi), cos(bank - phi));
-    p.roll = damp(
-      p.roll,
-      (roll ? roll * rate : clamp(error * 4, -rate, rate)) * authority,
-      8,
-      dt,
-    );
-    p.pitch = damp(p.pitch, pull * authority, 6, dt);
-    p.yaw = damp(p.yaw, yaw * authority, 6, dt);
-    p.q.premultiply(
-      new T.Quaternion().setFromAxisAngle(V(0, 1, 0), p.yaw * dt),
-    );
-    const pitch = p.pitch * 0.73;
-    p.q.multiply(
-      new T.Quaternion().setFromEuler(
-        new T.Euler(pitch * cos(phi) * dt, -pitch * sin(phi) * dt, p.roll * dt),
-      ),
-    );
+    const input = flightInput(key, aimX, aimY);
+    attitude(p, input, authority, rate, dt);
     const f = forward(p.q),
       lift = up(p.q);
     p.load = clamp(
-      1 + p.pitch * 2 + abs(bank) * abs(p.yaw) * 1.6,
+      1 + p.pitch * 2 + abs(input.bank) * abs(p.yaw) * 1.6,
       -2.5,
       min(vintage ? 5 : 9, (p.speed / stall) ** 2),
     );
@@ -1004,7 +988,7 @@ export function launch(root, rules) {
     if (engine) engine.frequency.value = 42 + p.throttle * 57;
     if (p.pos.y < max(0, land.height(p.pos.x, p.pos.z)) + 4)
       return state("over", "撞击地面");
-    if (max(abs(p.pos.x), abs(p.pos.z)) > 18100 || p.pos.y > 11500)
+    if (max(abs(p.pos.x), abs(p.pos.z)) > combatRadius)
       return state("over", "飞离战区");
     // Only sample the pilot's sight on a launch press. No persistent target.
     let best = cos((6 * PI) / 180),
@@ -1382,7 +1366,7 @@ export function launch(root, rules) {
       c.stroke();
     }
     const f = forward(p.q),
-      pitch = Math.asin(f.y),
+      pitch = Math.asin(clamp(f.y, -1, 1)),
       yaw = Math.atan2(f.x, -f.z),
       right = V(1, 0, 0).applyQuaternion(p.q);
     const sight = p.pos.clone().addScaledVector(f, 800).project(camera);
@@ -1586,7 +1570,7 @@ export function launch(root, rules) {
         ? "失速 · 压低机头"
         : p.pos.y - max(0, land.height(p.pos.x, p.pos.z)) < 130
           ? "拉起！"
-          : max(abs(p.pos.x), abs(p.pos.z)) > 15400
+          : max(abs(p.pos.x), abs(p.pos.z)) > combatRadius - 4800
             ? "接近边界 · 请返航"
             : elapsed < 5
               ? "瞄准白圈按左键开火　 / 　" + label("view") + " 切换视角"
@@ -1698,6 +1682,7 @@ export function launch(root, rules) {
     for (const b of rounds) {
       if (b.side) b.obj.visible = !first || b.age > 0.022;
     }
+    land.update(camera);
     land.sky.position.copy(camera.position);
     renderer.render(scene, camera);
     if (mode === "fly") {
