@@ -17,3 +17,7 @@ node --test tests/airframes.test.mjs tests/flight.test.mjs
 ```
 
 只预览指定机型可以在 Blender 命令末尾追加 `-- 歼-20 F-16 B-17`。仅完整重建会更新挂点清单。构建脚本先保存分件源文件，再合并静态网格以降低实时渲染开销。游戏按需加载 GLB，加载期间或失败时使用轻量模型。
+
+## 受损区域
+
+修改机头、机翼或发动机布局后，在完成 Blender 导出后运行 `python3 -B art/airframes/damage.py` 更新 app/flight/zones.json。弹道先与游戏网格求交，再用机体局部坐标区分命中部件。左右以飞行员视角为准。运行 `node --test tests/damage.test.mjs` 验证各机型的发动机、弹道和坠落行为。

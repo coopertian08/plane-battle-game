@@ -1,3 +1,12 @@
+import {
+  damageState,
+  impact,
+  damagePart,
+  impairment,
+  startFall,
+  fallStep,
+} from "./damage.js";
+import { smokeTrail } from "./smoke.js";
 import { settings } from "./settings.js";
 import { attitude, mouseAxis, flightInput } from "./controls.js";
 import { aircraft, assetURL } from "./airframes.js";
@@ -88,6 +97,9 @@ export function launch(root, rules) {
     pit,
     model,
     vintage,
+    smoke,
+    crash = null,
+    wrecks = [],
     enemies = [],
     rounds = [],
     sparks = [],
@@ -261,6 +273,9 @@ export function launch(root, rules) {
       model = null;
     }
     scene = new T.Scene();
+    smoke = smokeTrail(scene);
+    wrecks = [];
+    crash = null;
     land = world(scene, $("#map").selectedIndex, low);
     land.index = $("#map").selectedIndex;
     select();
@@ -581,7 +596,9 @@ export function launch(root, rules) {
       state("fly");
       return;
     }
-    for (const item of [...enemies, ...rounds, ...sparks]) {
+    smoke.clear();
+    crash = null;
+    for (const item of [...enemies, ...rounds, ...sparks, ...wrecks]) {
       scene.remove(item.obj);
       release(item.obj);
     }
@@ -589,6 +606,7 @@ export function launch(root, rules) {
       camera.remove(pit.g);
       release(pit.g);
     }
+    wrecks = [];
     pit = cockpit(vintage);
     camera.add(pit.g);
     scene.add(camera);
@@ -609,6 +627,7 @@ export function launch(root, rules) {
     camera.updateProjectionMatrix();
     const [, , , , , , , , speed, stall] = fleet[plane];
     p = {
+      damage: damageState(plane),
       pos: V(
         0,
         max(1150, land.height(0, 3100) + 480, land.height(0, 2200) + 380),
@@ -658,6 +677,7 @@ export function launch(root, rules) {
       );
       enemies.push({
         obj,
+        damage: damageState(name),
         hp: stage >= 18 ? 4 : 3,
         name,
         visible: true,
@@ -953,10 +973,15 @@ export function launch(root, rules) {
         (dt * (0.0005 + 0.0012 * p.throttle ** 2) * (1 + mods.speed * 0.055)) /
           (1 + mods.fuelTank * 0.2),
     );
+    const faults = impairment(p.damage, elapsed);
     const authority =
+      faults.control *
       clamp((p.speed / stall - 0.6) * 1.4, 0.18, 1) *
       (0.65 + (p.hp / maxHp) * 0.35);
     const input = flightInput(key, aimX, aimY);
+    input.bank += faults.bank;
+    input.yaw += faults.yaw;
+    input.pull += faults.pitch;
     attitude(p, input, authority, rate, dt);
     const f = forward(p.q),
       lift = up(p.q);
@@ -966,13 +991,17 @@ export function launch(root, rules) {
       min(vintage ? 5 : 9, (p.speed / stall) ** 2),
     );
     const thrust =
+      faults.thrust *
       (vintage ? 7 : 29) *
       (p.fuel ? p.throttle : 0) *
       (0.6 + (p.hp / maxHp) * 0.4) *
       (1 + mods.engine * 0.045 + mods.speed * 0.075) *
       (heat > 0.95 ? 0.62 : 1);
     const drag =
-      (vintage ? 6 : 27) * (p.speed / vmax) ** 2 + 1.7 + 0.17 * p.load ** 2;
+      faults.drag * (vintage ? 6 : 27) +
+      (vintage ? 6 : 27) * (p.speed / vmax) ** 2 +
+      1.7 +
+      0.17 * p.load ** 2;
     // Deploy the air brake while slowing down, then coast at the reduced throttle.
     const airBrake =
       key("brake") * (vintage ? 8 : 32) * clamp(p.speed / stall - 1, 0, 1);
@@ -980,14 +1009,20 @@ export function launch(root, rules) {
     const dir = f
       .clone()
       .multiplyScalar(p.speed)
-      .addScaledVector(lift, p.load * 9.81 * dt);
+      .addScaledVector(lift, faults.lift * p.load * 9.81 * dt);
     dir.y -= 9.81 * dt;
     dir.normalize();
     p.q.premultiply(new T.Quaternion().setFromUnitVectors(f, dir)).normalize();
+    p.damage.previous.copy(p.pos);
     p.pos.addScaledVector(dir, p.speed * dt);
+    model.position.copy(p.pos);
+    model.quaternion.copy(p.q);
+    smoke.step(dt);
+    smoke.emit(model, p.damage, elapsed, p.hp < maxHp * 0.35);
+    updateWrecks(dt);
     if (engine) engine.frequency.value = 42 + p.throttle * 57;
     if (p.pos.y < max(0, land.height(p.pos.x, p.pos.z)) + 4)
-      return state("over", "撞击地面");
+      return lose("撞击地面", true);
     if (max(abs(p.pos.x), abs(p.pos.z)) > combatRadius)
       return state("over", "飞离战区");
     // Only sample the pilot's sight on a launch press. No persistent target.
@@ -1023,11 +1058,10 @@ export function launch(root, rules) {
       const t = elapsed + e.id * 8,
         side = e.id % 2 ? 1 : -1;
       const heading = e.vel.clone().normalize();
-      const speed = clamp(
-        p.speed * 0.84,
-        fleet[e.name][9] * 1.38,
-        fleet[e.name][8] * 0.87,
-      );
+      const damage = impairment(e.damage, elapsed);
+      const speed =
+        Math.max(0.32, 1 - damage.drag * 0.42) *
+        clamp(p.speed * 0.84, fleet[e.name][9] * 1.38, fleet[e.name][8] * 0.87);
       const aspect = heading.dot(d);
       const attack = d
         .clone()
@@ -1050,17 +1084,22 @@ export function launch(root, rules) {
         pos.z + heading.z * speed * 2,
       );
       if (pos.y < terrain + 230 || pos.y < 180) patrol.y = max(0.85, patrol.y);
+      patrol.y += damage.pitch;
       patrol.normalize();
       const turn = new T.Quaternion().setFromUnitVectors(heading, patrol);
       const angle = heading.angleTo(patrol);
       const factor = min(
         1,
-        (dt * (vintage ? 0.51 : 0.59 + min(stage, 20) * 0.007)) /
+        (dt *
+          damage.control *
+          (vintage ? 0.51 : 0.59 + min(stage, 20) * 0.007)) /
           max(0.00001, angle),
       );
       const course = heading
         .clone()
         .applyQuaternion(new T.Quaternion().slerp(turn, factor));
+      course.applyAxisAngle(V(0, 1, 0), damage.yaw * dt);
+      e.damage.previous.copy(pos);
       e.vel.copy(course).multiplyScalar(speed);
       pos.addScaledVector(e.vel, dt);
       pos.y = max(pos.y, land.height(pos.x, pos.z) + 45);
@@ -1071,9 +1110,10 @@ export function launch(root, rules) {
         4,
         dt,
       );
-      e.obj.rotateZ(e.bank);
+      e.obj.rotateZ(e.bank + damage.bank);
+      smoke.emit(e.obj, e.damage, elapsed, e.hp <= 1);
       e.obj.userData.animate(elapsed, e.vel.length());
-      if (dist < 13) return state("over", "空中相撞");
+      if (dist < 13) return lose("空中相撞");
       // Burst fire and a separate, interruptible missile lock.
       const facing = course.dot(d);
       if (
@@ -1092,7 +1132,7 @@ export function launch(root, rules) {
             .addScaledVector(dir, p.speed * t);
         }
         aim.y += 4.905 * (aim.length() / 940) ** 2;
-        aim.addScaledVector(V().randomDirection(), 7 + dist * 0.009);
+        aim.addScaledVector(V().randomDirection(), 3.6 + dist * 0.005);
         shot(pos, aim.normalize().multiplyScalar(940), null, true);
         e.salvo = (e.salvo + 1) % 4;
         e.next = elapsed + (e.salvo ? 0.14 : 1.58);
@@ -1204,32 +1244,59 @@ export function launch(root, rules) {
         b.ttl = 0;
         continue;
       }
-      const segment = new T.Line3(prev, b.obj.position);
-      const close = (pos, r) =>
-        segment.closestPointToPoint(pos, true, V()).distanceTo(pos) < r;
-      if (b.hostile && !b.lost && close(p.pos, b.target ? 19 : 8)) {
-        p.hp -= b.target ? 27 : 6;
+      if (b.hostile) {
+        if (b.lost) continue;
+        const hit = impact(
+          model,
+          p.damage,
+          prev,
+          b.obj.position,
+          b.missile ? 19 : 0,
+        );
+        if (!hit) continue;
+        const fatal = damagePart(p.damage, hit, b.missile);
+        p.hp = fatal ? 0 : p.hp - (b.missile ? 27 : 6);
         flash = 0.26;
         b.ttl = 0;
         bang(0.12);
-      }
-      if (!b.hostile)
+        if (p.hp <= 0) return lose(fatal ? "机头中弹" : "战机损毁");
+      } else
         for (const e of enemies) {
-          if (e.hp <= 0 || !close(e.obj.position, b.missile ? 21 : 10))
-            continue;
-          e.hp -= b.missile ? 5 : 1 + mods.firepower * 0.28;
+          if (e.hp <= 0) continue;
+          const hit = impact(
+            e.obj,
+            e.damage,
+            prev,
+            b.obj.position,
+            b.missile ? 21 : 0,
+          );
+          if (!hit) continue;
+          const fatal = damagePart(e.damage, hit, b.missile);
+          e.hp = fatal ? 0 : e.hp - (b.missile ? 5 : 1 + mods.firepower * 0.28);
           b.ttl = 0;
           if (e.hp <= 0) {
             hits++;
             if (campaign === 1 && hits > progress[1]) record();
-            blast(e.obj.position);
-            scene.remove(e.obj);
-            release(e.obj);
+            wrecks.push(startFall(e.obj, e.damage, e.vel.clone()));
+            bang(0.1);
           }
           break;
         }
     }
     enemies = enemies.filter((e) => e.hp > 0);
+    advanceEffects(dt);
+    if (!enemies.length && !sparks.length && !wrecks.length) {
+      if (wave >= mission.waves) settle();
+      else {
+        ammo = Math.min(maxAmmo, ammo + 180);
+        if (!vintage && plane !== "F-117")
+          missiles = min(maxMissiles, missiles + 2);
+        spawn();
+      }
+    } else if (!ammo && !missiles && !rounds.length && enemies.length)
+      state("over", "弹药耗尽");
+  }
+  function advanceEffects(dt) {
     for (const b of sparks) {
       b.ttl -= dt;
       b.obj.position.addScaledVector(b.vel, dt);
@@ -1244,17 +1311,57 @@ export function launch(root, rules) {
     };
     rounds = rounds.filter(alive);
     sparks = sparks.filter(alive);
-    if (p.hp <= 0) state("over", "战机损毁");
-    else if (!enemies.length && !sparks.length) {
-      if (wave >= mission.waves) settle();
-      else {
-        ammo = Math.min(maxAmmo, ammo + 180);
-        if (!vintage && plane !== "F-117")
-          missiles = min(maxMissiles, missiles + 2);
-        spawn();
-      }
-    } else if (!ammo && !missiles && !rounds.length && enemies.length)
-      state("over", "弹药耗尽");
+  }
+  function updateWrecks(dt) {
+    wrecks = wrecks.filter((w) => {
+      const landed = fallStep(w, dt, land.height);
+      smoke.emit(w.obj, w.damage, elapsed, true);
+      if (!landed && w.time < 2.8) return true;
+      blast(w.obj.position);
+      scene.remove(w.obj);
+      release(w.obj);
+      return false;
+    });
+  }
+  function lose(reason, ground = false) {
+    mode = "fall";
+    first = false;
+    clear();
+    hud.classList.remove("mouseFlight");
+    $(".top").hidden = $(".touch").hidden = true;
+    if (volume) volume.gain.value = 0.009;
+    for (const item of [...rounds, ...enemies]) item.obj.visible = false;
+    if (!p.damage.sites.size)
+      p.damage.sites.set("机身", { local: V(), next: 0, severity: 1 });
+    crash = startFall(model, p.damage, forward(p.q).multiplyScalar(p.speed));
+    crash.reason = reason;
+    crash.ground = ground;
+    crash.offset = crash.dir
+      .clone()
+      .multiplyScalar(-1)
+      .applyAxisAngle(V(0, 1, 0), 0.78);
+    bang(0.16);
+  }
+  function fall(dt) {
+    elapsed += dt;
+    smoke.step(dt);
+    advanceEffects(dt);
+    updateWrecks(dt);
+    if (crash.impact !== undefined) {
+      crash.impact += dt;
+      if (crash.impact > 0.95) state("over", crash.reason);
+      return;
+    }
+    const impact = crash.ground || fallStep(crash, dt, land.height);
+    p.pos.copy(model.position);
+    p.q.copy(model.quaternion);
+    p.speed = crash.velocity.length();
+    smoke.emit(model, p.damage, elapsed, true);
+    if (impact) {
+      crash.impact = 0;
+      blast(p.pos);
+      blast(p.pos);
+    } else if (crash.time >= 10.5) state("over", crash.reason);
   }
   function effects() {
     const c = ctx;
@@ -1594,6 +1701,17 @@ export function launch(root, rules) {
       if (heat > 0.6)
         text("引擎温度 " + Math.round(heat * 100) + "%", 16, 160, "#ffb751");
     }
+    c.textAlign = "left";
+    let row = 0;
+    for (const [name, site] of p.damage.sites) {
+      const severe = site.severity >= 1;
+      text(
+        name + (severe ? " 重损" : " 受损"),
+        16,
+        182 + row++ * 19,
+        severe ? "#ff674b" : "#ffcf78",
+      );
+    }
     const inbound = rounds.find((b) => b.hostile && b.target && !b.lost);
     const warningLock = enemies.some(
       (e) => e.commit > 0.18 && elapsed > e.launch - 1,
@@ -1638,6 +1756,12 @@ export function launch(root, rules) {
         step(s);
         dt -= s;
       }
+    if (mode === "fall")
+      while (dt > 0 && mode === "fall") {
+        const sub = min(dt, 1 / 90);
+        fall(sub);
+        dt -= sub;
+      }
     ctx.clearRect(0, 0, w, h);
     if (mode === "menu") {
       const n = preview || plane;
@@ -1661,12 +1785,20 @@ export function launch(root, rules) {
     {
       model.position.copy(p.pos);
       model.quaternion.copy(p.q);
-      model.visible = !first;
+      model.visible = !first && crash?.impact === undefined;
       model.userData.animate(elapsed, p.speed);
       camera.quaternion.copy(p.q);
       camera.position.copy(p.pos);
       pit.g.visible = first;
-      if (first) pit.update(p);
+      if (crash) {
+        const distance = max(l, span) * (2.05 + 0.21 * crash.time);
+        camera.position.copy(p.pos).addScaledVector(crash.offset, distance);
+        camera.position.y = max(
+          p.pos.y + distance * 0.42,
+          land.height(camera.position.x, camera.position.z) + 6,
+        );
+        camera.lookAt(p.pos);
+      } else if (first) pit.update(p);
       else {
         camera.position
           .addScaledVector(forward(p.q), -max(l * 1.42, span * 1.55))
@@ -1674,13 +1806,15 @@ export function launch(root, rules) {
         camera.rotateX(-0.105);
       }
     }
-    const shake = ((kick * 0.065 + flash * 0.045) * controls.prefs.shake) / 100;
+    const shake = crash
+      ? 0
+      : ((kick * 0.065 + flash * 0.045) * controls.prefs.shake) / 100;
     if (shake) {
       camera.rotateX(shake * sin(elapsed * 143));
       camera.rotateY(shake * cos(elapsed * 181));
     }
     for (const b of rounds) {
-      if (b.side) b.obj.visible = !first || b.age > 0.022;
+      if (!crash && b.side) b.obj.visible = !first || b.age > 0.022;
     }
     land.update(camera);
     land.sky.position.copy(camera.position);
@@ -1688,6 +1822,10 @@ export function launch(root, rules) {
     if (mode === "fly") {
       effects();
       overlay();
+    }
+    if (mode === "fall" && crash.impact === undefined && crash.time > 9.5) {
+      ctx.fillStyle = "rgba(5,10,16," + min(0.94, crash.time - 9.5) + ")";
+      ctx.fillRect(0, 0, w, h);
     }
     anim = requestAnimationFrame(frame);
   }
