@@ -1,3 +1,4 @@
+import { mobileControls } from "./mobile.js";
 import {
   damageState,
   impact,
@@ -46,9 +47,7 @@ export function launch(root, rules) {
 <dialog id="depot"><header><strong id="depotTitle"></strong><button id="closeDepot">返回</button></header><nav id="tabs"><button>商店</button><button>升级</button><button>蓝图</button><button>仓库</button></nav><div id="receipt" aria-live="polite"></div><div id="stock"></div></dialog>
 <dialog id="settings"></dialog>
 <div class="top" hidden><button id="decoy" data-code="flare">干扰弹</button><button id="view">视角</button><button id="pause">暂停</button></div>
-<div class="touch" hidden><div class="pad"><i></i></div><div class="weapons">
-<button data-code="accelerate">加速</button><button data-code="brake">减速</button>
-<button data-code="missile">导弹</button><button data-code="gun">机炮</button></div></div>
+<div class="touch" hidden></div><dialog id="editor" aria-label="自定义触屏按键"></dialog>
 <div class="brief"><section id="collection" hidden>
 <div class="serial">HANGAR　 /　01</div>
 <h1>战机机库</h1><div id="total"></div>
@@ -131,6 +130,15 @@ export function launch(root, rules) {
     abort = new AbortController();
   const listen = (node, event, fn) =>
     node.addEventListener(event, fn, { signal: abort.signal });
+  const mobile = mobileControls(
+    $,
+    listen,
+    press,
+    (action) => keys.delete(action),
+    pause,
+    view,
+    () => mode === "fly",
+  );
   function resize() {
     w = hud.width = root.firstChild.clientWidth;
     h = hud.height = root.firstChild.clientHeight;
@@ -702,7 +710,7 @@ export function launch(root, rules) {
     pointer = null;
     mouseFire = tap = false;
     aimX = aimY = 0;
-    $(".pad i").style.transform = "";
+    mobile.clear();
   }
   function pause() {
     if (mode === "fly") state("pause", "战斗暂停");
@@ -808,22 +816,6 @@ export function launch(root, rules) {
       pointer = null;
       aimX = aimY = 0;
     }
-  };
-  const pad = $(".pad");
-  pad.onpointerdown = (e) => {
-    pad.setPointerCapture(e.pointerId);
-  };
-  pad.onpointermove = (e) => {
-    if (!pad.hasPointerCapture(e.pointerId)) return;
-    const rect = pad.getBoundingClientRect();
-    aimX = clamp((e.clientX - rect.left - rect.width / 2) / 43, -1, 1);
-    aimY = clamp((e.clientY - rect.top - rect.height / 2) / 43, -1, 1);
-    $(".pad i").style.transform =
-      "translate(" + aimX * 38 + "px," + aimY * 38 + "px)";
-  };
-  pad.onlostpointercapture = () => {
-    aimX = aimY = 0;
-    $(".pad i").style.transform = "";
   };
   function gunMount(side) {
     const [length, span] = fleet[plane];
@@ -978,7 +970,8 @@ export function launch(root, rules) {
       faults.control *
       clamp((p.speed / stall - 0.6) * 1.4, 0.18, 1) *
       (0.65 + (p.hp / maxHp) * 0.35);
-    const input = flightInput(key, aimX, aimY);
+    const [sx, sy] = mobile.swipe.take(dt);
+    const input = flightInput(key, aimX + sx, aimY + sy);
     input.bank += faults.bank;
     input.yaw += faults.yaw;
     input.pull += faults.pitch;
@@ -1510,7 +1503,9 @@ export function launch(root, rules) {
         ? "已耗尽"
         : burst > 0
           ? "冷却中"
-          : label("missile") + " 发射";
+          : mobile.touch
+            ? "点按导弹"
+            : label("missile") + " 发射";
     text("导弹 " + missiles + " 枚　" + stateLabel, 18, 94, "#fff");
     if (armed)
       for (let i = 0; i < maxMissiles; i++) {
@@ -1659,11 +1654,13 @@ export function launch(root, rules) {
         alt +
         " m" +
         (local.z > 0
-          ? "　后方 · " +
-            label("hardLeft") +
-            " / " +
-            label("hardRight") +
-            " 急转"
+          ? mobile.touch
+            ? "　后方 · 急转"
+            : "　后方 · " +
+              label("hardLeft") +
+              " / " +
+              label("hardRight") +
+              " 急转"
           : !target.visible
             ? "　雷达失联"
             : "");
@@ -1680,7 +1677,9 @@ export function launch(root, rules) {
           : max(abs(p.pos.x), abs(p.pos.z)) > combatRadius - 4800
             ? "接近边界 · 请返航"
             : elapsed < 5
-              ? "瞄准白圈按左键开火　 / 　" + label("view") + " 切换视角"
+              ? mobile.touch
+                ? "滑屏转向 · 上滑抬头 · 按住机炮开火"
+                : "瞄准白圈按左键开火　 / 　" + label("view") + " 切换视角"
               : "";
     if (warning && (elapsed > 5 || w > 770))
       text(warning, cx, max(65, h * 0.18), "#fff3a8");
@@ -1690,7 +1689,7 @@ export function launch(root, rules) {
         "油 " +
           Math.round(p.fuel * 100) +
           "%　" +
-          label("fuel") +
+          (mobile.touch ? "补油" : label("fuel")) +
           " ×" +
           refuels +
           "　干扰弹 ×" +
@@ -1722,7 +1721,7 @@ export function launch(root, rules) {
         inbound
           ? "导弹来袭　" +
               Math.round(inbound.obj.position.distanceTo(p.pos)) +
-              " m　·　右键释放干扰弹"
+              (mobile.touch ? " m　·　点按干扰弹" : " m　·　右键释放干扰弹")
           : "敌机正在锁定",
         cx,
         h * 0.31,

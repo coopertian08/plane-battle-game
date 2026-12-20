@@ -68,7 +68,7 @@ export function settings($, change) {
   } catch {}
   const dialog = $("#settings");
   dialog.innerHTML = `<header><div><div class="serial">SYSTEM　 /　1.7</div><h2>游戏设置</h2></div><button id="done">完成</button></header>
- <nav id="controlMode"><button data-mode="mouse">鼠标飞行</button><button data-mode="keyboard">键盘飞行</button></nav><p id="scheme"></p>
+ <button id="customTouch">自定义触屏按键</button><nav id="controlMode"><button data-mode="mouse">鼠标飞行</button><button data-mode="keyboard">键盘飞行</button></nav><p id="scheme"></p>
  <div class="sliders">${[
    ["volume", "总音量"],
    ["shake", "画面震动"],
@@ -166,6 +166,14 @@ export function settings($, change) {
     $("#view").textContent = "视角 " + key("view");
     $("#pause").textContent = "暂停 " + key("pause");
     $("#decoy").textContent = "干扰弹 " + key("flare");
+    if (
+      navigator.maxTouchPoints > 0 ||
+      matchMedia("(pointer:coarse)").matches
+    ) {
+      $("#guide").textContent = "上滑抬头，下滑低头，左右滑动转向";
+      $("#help").textContent = "按住机炮连续开火 · 设置中可拖动触屏按键";
+      $("#scheme").textContent = "滑屏控制飞行，横屏和竖屏分别保存按键位置。";
+    }
   }
   function save() {
     render();
