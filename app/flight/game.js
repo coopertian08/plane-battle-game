@@ -5,8 +5,15 @@ import {
   damagePart,
   impairment,
   startFall,
-  fallStep,
 } from "./damage.js";
+import {
+  approachRecorder,
+  descend,
+  touchDown,
+  afterImpact,
+  plume,
+  impactSound,
+} from "./crash.js";
 import { smokeTrail } from "./smoke.js";
 import { settings } from "./settings.js";
 import { attitude, mouseAxis, flightInput } from "./controls.js";
@@ -635,6 +642,7 @@ export function launch(root, rules) {
     camera.updateProjectionMatrix();
     const [, , , , , , , , speed, stall] = fleet[plane];
     p = {
+      approach: approachRecorder(),
       damage: damageState(plane),
       pos: V(
         0,
@@ -918,25 +926,16 @@ export function launch(root, rules) {
     }
     return pick;
   }
-  function blast(pos) {
-    bang(0.18);
-    for (let j = 0; j < 16; j++) {
-      const obj = part(
-        scene,
-        new T.IcosahedronGeometry(2 + Math.random() * 3, 1),
-        new T.MeshBasicMaterial({
-          color: j % 3 ? 0xff9923 : 0x3b3837,
-          transparent: true,
-        }),
-      );
-      obj.position.copy(pos);
-      sparks.push({
-        obj,
-        vel: V()
-          .randomDirection()
-          .multiplyScalar(Math.random() * 40),
-        ttl: 1,
-      });
+  function landWreck(f) {
+    touchDown(f, land);
+    const effect = plume(f);
+    scene.add(effect.obj);
+    sparks.push(effect);
+    impactSound(audio, master, f.water);
+    if (f === crash) {
+      if (volume) volume.gain.value = 0;
+      if (f.ground) f.reason = f.water ? "战机落水" : "撞击地面";
+      else f.reason += f.water ? " · 坠海" : " · 坠地";
     }
   }
   const key = (k) => Number(keys.has(k));
@@ -1006,6 +1005,7 @@ export function launch(root, rules) {
     dir.y -= 9.81 * dt;
     dir.normalize();
     p.q.premultiply(new T.Quaternion().setFromUnitVectors(f, dir)).normalize();
+    p.approach.record(p.pos, p.q, elapsed - dt);
     p.damage.previous.copy(p.pos);
     p.pos.addScaledVector(dir, p.speed * dt);
     model.position.copy(p.pos);
@@ -1292,9 +1292,7 @@ export function launch(root, rules) {
   function advanceEffects(dt) {
     for (const b of sparks) {
       b.ttl -= dt;
-      b.obj.position.addScaledVector(b.vel, dt);
-      b.obj.material.opacity = max(0, b.ttl);
-      b.obj.scale.setScalar(2 - b.ttl);
+      b.update(dt);
     }
     const alive = (b) => {
       if (b.ttl > 0) return true;
@@ -1307,10 +1305,12 @@ export function launch(root, rules) {
   }
   function updateWrecks(dt) {
     wrecks = wrecks.filter((w) => {
-      const landed = fallStep(w, dt, land.height);
-      smoke.emit(w.obj, w.damage, elapsed, true);
-      if (!landed && w.time < 2.8) return true;
-      blast(w.obj.position);
+      if (w.impact === undefined) {
+        if (descend(w, dt, land, false)) landWreck(w);
+        else smoke.emit(w.obj, w.damage, elapsed, true);
+        return true;
+      }
+      if (!afterImpact(w, dt)) return true;
       scene.remove(w.obj);
       release(w.obj);
       return false;
@@ -1329,11 +1329,15 @@ export function launch(root, rules) {
     crash = startFall(model, p.damage, forward(p.q).multiplyScalar(p.speed));
     crash.reason = reason;
     crash.ground = ground;
+    if (ground) {
+      p.approach.record(p.pos, p.q, elapsed, true);
+      smoke.clear();
+    }
     crash.offset = crash.dir
       .clone()
       .multiplyScalar(-1)
       .applyAxisAngle(V(0, 1, 0), 0.78);
-    bang(0.16);
+    if (!ground) bang(0.16);
   }
   function fall(dt) {
     elapsed += dt;
@@ -1341,20 +1345,17 @@ export function launch(root, rules) {
     advanceEffects(dt);
     updateWrecks(dt);
     if (crash.impact !== undefined) {
-      crash.impact += dt;
-      if (crash.impact > 0.95) state("over", crash.reason);
-      return;
-    }
-    const impact = crash.ground || fallStep(crash, dt, land.height);
+      if (afterImpact(crash, dt)) state("over", crash.reason);
+    } else if (
+      crash.ground
+        ? !p.approach.play(model, dt)
+        : descend(crash, dt, land, true)
+    ) {
+      landWreck(crash);
+    } else if (!crash.ground) smoke.emit(model, p.damage, elapsed, true);
     p.pos.copy(model.position);
     p.q.copy(model.quaternion);
-    p.speed = crash.velocity.length();
-    smoke.emit(model, p.damage, elapsed, true);
-    if (impact) {
-      crash.impact = 0;
-      blast(p.pos);
-      blast(p.pos);
-    } else if (crash.time >= 10.5) state("over", crash.reason);
+    p.speed = crash.impact === undefined ? crash.velocity.length() : 0;
   }
   function effects() {
     const c = ctx;
@@ -1784,19 +1785,35 @@ export function launch(root, rules) {
     {
       model.position.copy(p.pos);
       model.quaternion.copy(p.q);
-      model.visible = !first && crash?.impact === undefined;
+      model.visible = !first && (crash?.impact === undefined || crash.water);
       model.userData.animate(elapsed, p.speed);
       camera.quaternion.copy(p.q);
       camera.position.copy(p.pos);
       pit.g.visible = first;
       if (crash) {
-        const distance = max(l, span) * (2.05 + 0.21 * crash.time);
-        camera.position.copy(p.pos).addScaledVector(crash.offset, distance);
+        const distance =
+          max(37, max(l, span) * (2.05 + 0.21 * min(7, crash.time))) +
+          (crash.impact || 0) * 6;
+        const focus = crash.anchor
+          ? crash.anchor
+              .clone()
+              .lerp(p.pos, 0.48)
+              .setY(crash.anchor.y + (crash.water ? 3 : 6))
+          : p.pos;
+        camera.position.copy(focus).addScaledVector(crash.offset, distance);
         camera.position.y = max(
-          p.pos.y + distance * 0.42,
+          focus.y + distance * 0.42,
           land.height(camera.position.x, camera.position.z) + 6,
         );
-        camera.lookAt(p.pos);
+        for (let i = 1; i < 8; i++) {
+          const u = i / 8,
+            probe = focus.clone().lerp(camera.position, u);
+          camera.position.y = max(
+            camera.position.y,
+            focus.y + (land.height(probe.x, probe.z) + 1 - focus.y) / u,
+          );
+        }
+        camera.lookAt(focus);
       } else if (first) pit.update(p);
       else {
         camera.position
@@ -1806,7 +1823,12 @@ export function launch(root, rules) {
       }
     }
     const shake = crash
-      ? 0
+      ? crash.impact === undefined
+        ? 0
+        : ((crash.water ? 0.012 : 0.03) *
+            Math.exp(-5 * crash.impact) *
+            controls.prefs.shake) /
+          100
       : ((kick * 0.065 + flash * 0.045) * controls.prefs.shake) / 100;
     if (shake) {
       camera.rotateX(shake * sin(elapsed * 143));
@@ -1822,8 +1844,9 @@ export function launch(root, rules) {
       effects();
       overlay();
     }
-    if (mode === "fall" && crash.impact === undefined && crash.time > 9.5) {
-      ctx.fillStyle = "rgba(5,10,16," + min(0.94, crash.time - 9.5) + ")";
+    if (mode === "fall" && crash.impact > 2.1) {
+      ctx.fillStyle =
+        "rgba(5,10,16," + min(0.64, (crash.impact - 2.1) * 1.2) + ")";
       ctx.fillRect(0, 0, w, h);
     }
     anim = requestAnimationFrame(frame);

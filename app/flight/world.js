@@ -508,5 +508,5 @@ gl_FragColor=vec4(c,1.);
       camera.updateProjectionMatrix();
     }
   }
-  return { sky, height: obstacle, update };
+  return { sky, sea, height: obstacle, update };
 }
